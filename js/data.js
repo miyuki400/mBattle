@@ -4,14 +4,15 @@
 window.MB = window.MB || {};
 
 MB.CONST = {
-  FIELD_W: 320,       // フィールドの論理サイズ（描画は2倍）
-  FIELD_H: 200,
+  FIELD_W: 224,       // フィールドの論理サイズ（縦長）
+  FIELD_H: 256,
+  SCALE: 3,           // 描画倍率（キャンバスの実サイズ = 論理サイズ × SCALE）
   RADIUS: 7,          // 駒の当たり判定半径
   MOVE_SPEED: 72,     // 移動速度（px/秒）
   AP_PER_PX: 0.4,     // 1px 移動あたりの行動力消費
   ATTACK_AP: 12,      // 体当たり攻撃の行動力消費
   ITEM_AP: 10,        // アイテム使用の行動力消費
-  KNOCKBACK: 10,      // 攻撃後に跳ね返る距離
+  // 通常攻撃ではノックバックしない。heavy を持つ敵の「強打」だけ相手を押し返す
   MAX_ENEMY_PER_TYPE: 4,
 };
 
@@ -57,7 +58,8 @@ MB.ENEMY_TYPES = [
   { id: 'slime',    name: 'スライム',     hp: 45, ap: 36, str: 13, def: 6,  spd: 6,  spells: [],                     ai: 'wanderer',  sprite: 'slime',    count: 2 },
   { id: 'goblin',   name: 'ゴブリン',     hp: 60, ap: 48, str: 16, def: 10, spd: 12, spells: [],                     ai: 'hitAndRun', sprite: 'goblin',   count: 2 },
   { id: 'bat',      name: 'ナイトバット', hp: 36, ap: 72, str: 11, def: 5,  spd: 22, spells: [],                     ai: 'erratic',   sprite: 'bat',      count: 1 },
-  { id: 'skeleton', name: 'スケルトン',   hp: 85, ap: 40, str: 20, def: 14, spd: 9,  spells: [],                     ai: 'brute',     sprite: 'skeleton', count: 1 },
+  { id: 'skeleton', name: 'スケルトン',   hp: 85, ap: 40, str: 20, def: 14, spd: 9,  spells: [],                     ai: 'brute',     sprite: 'skeleton', count: 1,
+    heavy: { name: '強打', chance: 0.3, power: 1.4, knock: 10 } },
   { id: 'darkmage', name: 'ダークメイジ', hp: 55, ap: 52, str: 10, def: 8,  spd: 13, spells: ['darkFire', 'darkRay'], ai: 'caster',    sprite: 'darkmage', count: 1 },
 ];
 

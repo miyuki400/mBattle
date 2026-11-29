@@ -7,6 +7,7 @@
 (function () {
   const C = MB.CONST;
   const R = C.RADIUS;
+  const S = C.SCALE;
   const rand = (a, b) => a + Math.random() * (b - a);
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
@@ -25,9 +26,11 @@
       this.spells = (def.spells || []).filter((s) => MB.SPELLS[s]);
       this.ai = def.ai;
       this.isHero = !!def.isHero;
+      this.heavy = def.heavy || null;
+      this.dir = side === 'ally' ? 'up' : 'down';   // 味方は後ろ姿、敵は正面
       this.x = 0; this.y = 0;
       this.alive = true;
-      this.face = side === 'ally' ? 1 : -1;
+      this.face = 1;
       this.ox = 0; this.oy = 0;   // 演出用のずれ
       this.flash = 0;
       this.fade = 1;
@@ -40,6 +43,8 @@
     constructor(config, canvas, ui) {
       this.cfg = config;
       this.canvas = canvas;
+      canvas.width = C.FIELD_W * S;
+      canvas.height = C.FIELD_H * S;
       this.ctx = canvas.getContext('2d');
       this.ui = ui;
       this.units = [];
@@ -81,29 +86,31 @@
     placeUnits() {
       const allies = this.units.filter((u) => u.side === 'ally');
       const enemies = this.units.filter((u) => u.side === 'enemy');
-      const H = C.FIELD_H;
+      const W = C.FIELD_W, H = C.FIELD_H;
+      // 味方：下側に横並び（互い違い）
       allies.forEach((u, i) => {
-        const n = allies.length;
-        u.x = (i % 2 === 0 ? 40 : 58) + rand(-3, 3);
-        u.y = (H / (n + 1)) * (i + 1) + rand(-3, 3);
+        u.x = (W / (allies.length + 1)) * (i + 1) + rand(-3, 3);
+        u.y = H - 22 - (i % 2) * 14 + rand(-2, 2);
       });
-      const cols = Math.ceil(enemies.length / 5);
+      // 敵：上側に横並び（多ければ複数列）
+      const perRow = Math.min(6, Math.max(1, Math.ceil(enemies.length / Math.ceil(enemies.length / 6))));
       enemies.forEach((u, i) => {
-        const col = i % cols;
-        const row = Math.floor(i / cols);
-        const rows = Math.ceil(enemies.length / cols);
-        u.x = 284 - col * 26 + rand(-4, 4);
-        u.y = (H / (rows + 1)) * (row + 1) + rand(-5, 5);
+        const row = Math.floor(i / perRow);
+        const inRow = Math.min(perRow, enemies.length - row * perRow);
+        const col = i % perRow;
+        u.x = (W / (inRow + 1)) * (col + 1) + rand(-4, 4);
+        u.y = 24 + row * 24 + (col % 2) * 6 + rand(-2, 2);
       });
       if (this.cfg.obstacles) {
+        const top = 24 + Math.ceil(enemies.length / perRow) * 24 + 14;
         let tries = 0;
-        const want = 5 + Math.floor(Math.random() * 3);
-        while (this.obstacles.length < want && tries++ < 200) {
+        const want = 4 + Math.floor(Math.random() * 3);
+        while (this.obstacles.length < want && tries++ < 300) {
           const ob = {
-            x: rand(100, 220), y: rand(18, H - 18), r: 7,
+            x: rand(16, W - 16), y: rand(Math.max(70, top), H - 62), r: 7,
             kind: Math.random() < 0.5 ? 'rock' : 'bush',
           };
-          const clash = this.obstacles.some((o) => Math.hypot(o.x - ob.x, o.y - ob.y) < 30) ||
+          const clash = this.obstacles.some((o) => Math.hypot(o.x - ob.x, o.y - ob.y) < 34) ||
             this.units.some((u) => Math.hypot(u.x - ob.x, u.y - ob.y) < 26);
           if (!clash) this.obstacles.push(ob);
         }
@@ -112,10 +119,10 @@
 
     buildBackground() {
       const bg = document.createElement('canvas');
-      bg.width = C.FIELD_W * 2; bg.height = C.FIELD_H * 2;
+      bg.width = C.FIELD_W * S; bg.height = C.FIELD_H * S;
       const g = bg.getContext('2d');
       g.imageSmoothingEnabled = false;
-      g.scale(2, 2);
+      g.scale(S, S);
       g.fillStyle = '#3f8a3a';
       g.fillRect(0, 0, C.FIELD_W, C.FIELD_H);
       // 市松の草タイル
@@ -128,7 +135,7 @@
         }
       }
       // 草のぽつぽつ
-      for (let i = 0; i < 380; i++) {
+      for (let i = 0; i < 360; i++) {
         const x = Math.floor(rand(0, C.FIELD_W)), y = Math.floor(rand(0, C.FIELD_H));
         g.fillStyle = Math.random() < 0.6 ? '#5aa84e' : '#2c6a2a';
         g.fillRect(x, y, 1, 2);
@@ -140,9 +147,9 @@
       }
       // 土の道
       g.fillStyle = 'rgba(150,110,60,0.35)';
-      for (let x = 0; x < C.FIELD_W; x += 2) {
-        const y = C.FIELD_H / 2 + Math.sin(x / 40) * 18;
-        g.fillRect(x, y - 6, 2, 12);
+      for (let y = 0; y < C.FIELD_H; y += 2) {
+        const x = C.FIELD_W / 2 + Math.sin(y / 46) * 22;
+        g.fillRect(x - 7, y, 14, 2);
       }
       this.obstacles.forEach((o) => {
         g.fillStyle = 'rgba(0,0,0,0.25)';
@@ -331,7 +338,7 @@
               await this.attack(u, r.contact);
               P.busy = false;
             } else {
-              this.ui.flashMessage('行動力が足りない', 900);
+              this.ui.flashMessage('行動力が足りない', 900, 'warn');
               this.keys = {};
             }
           } else if (r.contact || r.blocked) {
@@ -372,7 +379,7 @@
       const l = Math.hypot(dx, dy);
       if (l < 1e-6 || step <= 0) return { moved: 0 };
       dx /= l; dy /= l;
-      if (Math.abs(dx) > 0.2) u.face = dx > 0 ? 1 : -1;
+      if (Math.abs(dx) > 0.35) u.face = dx > 0 ? 1 : -1;
       const nx = clamp(u.x + dx * step, R, C.FIELD_W - R);
       const ny = clamp(u.y + dy * step, R, C.FIELD_H - R);
       for (const o of this.units) {
@@ -463,43 +470,52 @@
       return Math.max(1, Math.round(base * power * rand(0.9, 1.1)));
     }
 
+    // 体当たり攻撃。通常はノックバックなし（接触したまま）。
+    // heavy を持つ敵はときどき「強打」になり、相手を少し押し返す
     async attack(a, t) {
       a.ap = Math.max(0, a.ap - C.ATTACK_AP);
       const dx = t.x - a.x, dy = t.y - a.y;
       const l = Math.hypot(dx, dy) || 1;
       const ux = dx / l, uy = dy / l;
-      if (Math.abs(ux) > 0.1) a.face = ux > 0 ? 1 : -1;
-      await this.tween(0.08, (p) => { a.ox = ux * 4 * p; a.oy = uy * 4 * p; });
+      if (Math.abs(ux) > 0.25) a.face = ux > 0 ? 1 : -1;
+      const heavy = a.heavy && Math.random() < a.heavy.chance ? a.heavy : null;
+      this.ui.flashMessage(heavy ? `${a.name}の ${heavy.name}！` : `${a.name}の こうげき`, 750, a.side);
+      const lunge = heavy ? 6 : 4;
+      if (heavy) await this.wait(180);  // ため
+      await this.tween(0.08, (p) => { a.ox = ux * lunge * p; a.oy = uy * lunge * p; });
       const missRate = clamp(0.05 + (t.spd - a.spd) * 0.008, 0.02, 0.22);
-      this.addEffect('slash', t.x, t.y, { dur: 0.25, ang: Math.atan2(uy, ux) });
+      this.addEffect('slash', t.x, t.y, { dur: 0.25, ang: Math.atan2(uy, ux), big: !!heavy });
+      let hit = false;
       if (Math.random() < missRate) {
-        this.popup(t.x, t.y - 14, 'MISS', '#c8d8ff');
+        this.popup(t.x, t.y - 16, 'MISS', '#c8d8ff', false, true);
       } else {
+        hit = true;
         const crit = Math.random() < 1 / 16;
-        let dmg = this.calcPhysical(a, t);
+        let dmg = this.calcPhysical(a, t, heavy ? heavy.power : 1);
         if (crit) dmg = Math.round(dmg * 1.5);
-        this.damage(t, dmg, crit);
+        this.damage(t, dmg, crit || !!heavy);
       }
-      await this.tween(0.1, (p) => { a.ox = ux * 4 * (1 - p); a.oy = uy * 4 * (1 - p); });
+      await this.tween(0.1, (p) => { a.ox = ux * lunge * (1 - p); a.oy = uy * lunge * (1 - p); });
       a.ox = a.oy = 0;
-      // 跳ね返り
-      let left = C.KNOCKBACK;
-      while (left > 0 && a.alive) {
-        const dt = await this.frame();
-        const s = Math.min(left, 90 * dt);
-        const r = this.stepUnit(a, -ux, -uy, s, true);
-        if (!r.moved) break;
-        left -= s;
+      // 強打だけ相手を押し返す
+      if (heavy && hit && t.alive) {
+        let left = heavy.knock;
+        while (left > 0) {
+          const dt = await this.frame();
+          const step = Math.min(left, 110 * dt);
+          const r = this.stepUnit(t, ux, uy, step, true);
+          if (!r.moved) break;
+          left -= step;
+        }
       }
-      if (Math.abs(ux) > 0.1) a.face = ux > 0 ? 1 : -1;
-      await this.wait(160);
+      await this.wait(200);
     }
 
     damage(t, amount, crit) {
       if (!t.alive) return;
       t.hp = Math.max(0, t.hp - amount);
       t.flash = 0.25;
-      this.popup(t.x, t.y - 14, String(amount), crit ? '#ffe040' : '#ffffff', crit);
+      this.popup(t.x, t.y - 16, String(amount), crit ? '#ffe040' : '#ffffff', crit);
       if (t.hp <= 0) {
         t.alive = false;
         t.ap = 0;
@@ -512,12 +528,12 @@
       if (!t.alive) return;
       const v = Math.min(t.maxHp - t.hp, Math.round(amount));
       t.hp += v;
-      this.popup(t.x, t.y - 14, String(v), '#7dffa0');
+      this.popup(t.x, t.y - 16, String(v), '#7dffa0');
       this.addEffect('sparkle', t.x, t.y, { dur: 0.6, color: '#7dffa0' });
     }
 
-    popup(x, y, text, color, big) {
-      this.popups.push({ x, y, text, color, big: !!big, t: 0, dur: 0.95 });
+    popup(x, y, text, color, big, small) {
+      this.popups.push({ x, y, text, color, big: !!big, small: !!small, t: 0, dur: 1.2 });
     }
 
     addEffect(type, x, y, o = {}) {
@@ -550,10 +566,8 @@
       const sp = MB.SPELLS[spellId];
       if (!sp || u.ap < sp.ap || !u.alive) return false;
       u.ap -= sp.ap;
-      this.ui.showMessage(sp.name);
+      this.ui.showMessage(sp.name, u.side);
       this.addEffect('cast', u.x, u.y, { dur: 0.45, color: sp.color });
-      if (target && target.x != null) u.face = target.x >= u.x ? 1 : -1;
-      if (target && target.ang != null) u.face = Math.cos(target.ang) >= 0 ? 1 : -1;
       await this.wait(450);
       const side = this.spellSide(u, sp);
       const apply = (t) => {
@@ -598,7 +612,7 @@
       if (!it || !this.items[itemId] || !this.canUseItem()) return false;
       u.ap = Math.max(0, u.ap - C.ITEM_AP);
       this.items[itemId]--;
-      this.ui.flashMessage(it.name, 1200);
+      this.ui.flashMessage(it.name, 1200, 'ally');
       if (it.heal) this.heal(target, it.heal);
       if (it.revive) {
         target.alive = true;
@@ -611,7 +625,7 @@
           target.y = clamp(target.y + rand(-6, 6), R, C.FIELD_H - R);
         }
         this.addEffect('sparkle', target.x, target.y, { dur: 0.8, color: '#fff7a0' });
-        this.popup(target.x, target.y - 14, 'ふっかつ', '#fff7a0');
+        this.popup(target.x, target.y - 16, 'ふっかつ', '#fff7a0', false, true);
       }
       if (it.damage) {
         this.addEffect('bolt', u.x, u.y, { dur: 0.2, tx: target.x, ty: target.y, color: '#ffb040' });
@@ -686,7 +700,7 @@
       if (this.targeting) {
         const target = this.resolveTarget(x, y);
         if (target) this.pickTarget(target);
-        else this.ui.flashMessage('そこには届かない', 700, true);
+        else this.ui.flashMessage('そこには届かない', 700, 'warn');
         return;
       }
       if (this.player && !this.player.busy && !this.ui.menuOpen) {
@@ -711,7 +725,7 @@
       g.setTransform(1, 0, 0, 1, 0, 0);
       g.imageSmoothingEnabled = false;
       g.drawImage(this.bg, 0, 0);
-      g.setTransform(2, 0, 0, 2, 0, 0);
+      g.setTransform(S, 0, 0, S, 0, 0);
 
       // 主人公の移動可能範囲
       if (this.player && !this.targeting && !this.player.busy) {
@@ -747,15 +761,19 @@
       g.textBaseline = 'middle';
       for (const p of this.popups) {
         const k = p.t / p.dur;
-        const bounce = k < 0.3 ? -Math.sin((k / 0.3) * Math.PI) * 6 : 0;
-        const alpha = k > 0.75 ? 1 - (k - 0.75) / 0.25 : 1;
+        // 跳ねてから少し止まって消える
+        const bounce = k < 0.25 ? -Math.sin((k / 0.25) * Math.PI) * 9 : (k < 0.4 ? -Math.sin(((k - 0.25) / 0.15) * Math.PI) * 3 : 0);
+        const alpha = k > 0.8 ? 1 - (k - 0.8) / 0.2 : 1;
+        const size = p.big ? 17 : (p.small ? 10 : 13);
+        const py = Math.max(size * 0.6, p.y + bounce);
         g.globalAlpha = alpha;
-        g.font = (p.big ? '9px' : '7px') + ' "DotGothic16", monospace';
-        g.lineWidth = 2;
+        g.font = `${size}px "DotGothic16", monospace`;
+        g.lineJoin = 'round';
+        g.lineWidth = 3.2;
         g.strokeStyle = '#000';
-        g.strokeText(p.text, p.x, p.y + bounce - k * 4);
+        g.strokeText(p.text, p.x, py);
         g.fillStyle = p.color;
-        g.fillText(p.text, p.x, p.y + bounce - k * 4);
+        g.fillText(p.text, p.x, py);
         g.globalAlpha = 1;
       }
     }
@@ -769,14 +787,14 @@
       let mode = 'normal';
       if (!u.alive) mode = 'gray';
       else if (u.flash > 0 && Math.floor(u.flash * 30) % 2 === 0) mode = 'flash';
-      const spr = MB.Sprites.get(u.sprite, mode);
+      const spr = MB.Sprites.get(u.sprite, mode, u.dir);
       // 歩きの上下ゆれ
       const bob = u.alive && (u === this.current) ? Math.round(Math.sin(u.walk * 0.5)) : 0;
       g.save();
       if (!u.alive) g.globalAlpha = u.side === 'enemy' ? Math.max(0, u.fade) : 0.6;
       g.translate(x, y - 10 + bob);
       if (u.face < 0) g.scale(-1, 1);
-      if (!u.alive && u.side === 'ally') g.rotate(Math.PI / 2 * (u.face < 0 ? -1 : 1));
+      if (!u.alive && u.side === 'ally') g.rotate(Math.PI / 2);
       g.drawImage(spr, -8, -6);
       g.restore();
       if (!u.alive) return;
@@ -789,18 +807,18 @@
       g.fillRect(x - w / 2, y + 6.5, Math.max(0.5, w * rate), 1);
       // 行動中カーソル
       if (u === this.current) {
-        const cy = y - 21 + Math.round(Math.sin(this.time * 8) * 1.5);
+        const cy = y - 22 + Math.round(Math.sin(this.time * 8) * 1.5);
         g.fillStyle = u.side === 'ally' ? '#ffffff' : '#ff8080';
         g.beginPath(); g.moveTo(x - 3, cy); g.lineTo(x + 3, cy); g.lineTo(x, cy + 4); g.closePath(); g.fill();
         g.strokeStyle = '#000'; g.lineWidth = 0.5; g.stroke();
         // 行動力（頭上の数字）
-        g.font = '6px "DotGothic16", monospace';
+        g.font = '8px "DotGothic16", monospace';
         g.textAlign = 'center';
         g.lineWidth = 2; g.strokeStyle = '#000';
         const s = String(Math.floor(u.ap));
-        g.strokeText(s, x, cy - 4);
+        g.strokeText(s, x, cy - 6);
         g.fillStyle = '#9fe0ff';
-        g.fillText(s, x, cy - 4);
+        g.fillText(s, x, cy - 6);
       }
     }
 
@@ -825,7 +843,7 @@
         g.fillRect(0, -t.width / 2, t.length, t.width);
         g.strokeStyle = 'rgba(255,240,120,0.8)';
         g.strokeRect(0, -t.width / 2, t.length, t.width);
-        g.setTransform(2, 0, 0, 2, 0, 0);
+        g.setTransform(S, 0, 0, S, 0, 0);
         this.lineTargets(f, ang, t.sp, 'enemy').forEach((o) => this.markUnit(g, o));
       } else if (t.kind === 'point' && m.inside) {
         g.strokeStyle = 'rgba(255,180,120,0.9)';
@@ -862,9 +880,9 @@
         case 'slash': {
           g.translate(e.x, e.y - 3);
           g.rotate(e.ang);
-          g.strokeStyle = `rgba(255,255,255,${1 - k})`;
-          g.lineWidth = 1.5;
-          g.beginPath(); g.arc(-4, 0, 7, -1.1 + k, 1.1 - k * 0.3); g.stroke();
+          g.strokeStyle = e.big ? `rgba(255,200,120,${1 - k})` : `rgba(255,255,255,${1 - k})`;
+          g.lineWidth = e.big ? 2.5 : 1.5;
+          g.beginPath(); g.arc(-4, 0, e.big ? 10 : 7, -1.1 + k, 1.1 - k * 0.3); g.stroke();
           break;
         }
         case 'cast': {

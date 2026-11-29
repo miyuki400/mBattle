@@ -37,7 +37,7 @@
         if (!u) return;
         if ((t.kind === 'allyUnit' && u.alive) || (t.kind === 'deadAlly' && !u.alive)) {
           if (t.range == null || Math.hypot(u.x - t.from.x, u.y - t.from.y) <= t.range + C.RADIUS) this.battle.pickTarget(u);
-          else this.flashMessage('そこには届かない', 700, true);
+          else this.flashMessage('そこには届かない', 700, 'warn');
         }
       };
       this.speedBtn.onclick = () => {
@@ -62,24 +62,28 @@
     closeMenu() { this.menu = null; }
 
     // ---------- メッセージ枠 ----------
-    showMessage(text) {
+    // tone: 'ally'（青） / 'enemy'（赤） / 'warn'（注意）
+    showMessage(text, tone = 'ally') {
       this.baseMsg = text || '';
-      if (!this.msgTimer) this.setMsg(this.baseMsg);
+      this.baseTone = tone;
+      if (!this.msgTimer) this.setMsg(this.baseMsg, this.baseTone);
     }
 
-    flashMessage(text, ms = 1000, warn) {
+    flashMessage(text, ms = 1000, tone = 'ally') {
+      if (tone === true) tone = 'warn';
       clearTimeout(this.msgTimer);
-      this.setMsg(text, warn);
+      this.setMsg(text, tone);
       this.msgTimer = setTimeout(() => {
         this.msgTimer = null;
-        this.setMsg(this.baseMsg);
+        this.setMsg(this.baseMsg, this.baseTone);
       }, ms);
     }
 
-    setMsg(text, warn) {
+    setMsg(text, tone = 'ally') {
       this.msgEl.textContent = text;
       this.msgWin.classList.toggle('empty', !text);
-      this.msgWin.classList.toggle('warn', !!warn);
+      this.msgWin.classList.toggle('enemy', tone === 'enemy');
+      this.msgWin.classList.toggle('warn', tone === 'warn');
     }
 
     // ---------- 毎フレーム ----------
@@ -230,7 +234,7 @@
       this.resultEl.hidden = false;
       $('#result-title').textContent = winner === 'ally' ? 'しょうり！' : 'ぜんめつ……';
       $('#result-title').className = winner === 'ally' ? 'win-t' : 'lose-t';
-      this.showMessage(winner === 'ally' ? '敵をすべて倒した' : '味方はすべて倒れた');
+      this.showMessage(winner === 'ally' ? '敵をすべて倒した' : '味方はすべて倒れた', winner === 'ally' ? 'ally' : 'enemy');
     }
   }
 

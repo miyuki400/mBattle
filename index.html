@@ -64,26 +64,30 @@
     <!-- ================= バトル画面 ================= -->
     <section id="battle-screen" hidden>
       <div id="msg-window" class="win empty"><span id="msg-text"></span></div>
-      <div id="field-wrap">
-        <canvas id="field" width="640" height="400"></canvas>
-        <div id="pause-badge" hidden>PAUSE</div>
-        <button id="speed-btn" class="mini">はやさ ×1</button>
-        <div id="result" hidden>
-          <div class="win result-box">
-            <p id="result-title"></p>
-            <p class="end">― バトルエンド ―</p>
-            <button id="result-btn">編成画面にもどる</button>
+      <div id="battle-main">
+        <div id="field-wrap">
+          <canvas id="field" width="672" height="768"></canvas>
+          <div id="pause-badge" hidden>PAUSE</div>
+          <div id="result" hidden>
+            <div class="win result-box">
+              <p id="result-title"></p>
+              <p class="end">― バトルエンド ―</p>
+              <button id="result-btn">編成画面にもどる</button>
+            </div>
           </div>
         </div>
-      </div>
-      <div id="bottom">
-        <div id="status-window" class="win">
-          <div id="status-list"></div>
-        </div>
-        <div id="command-window" class="win">
-          <div id="turn-label"></div>
-          <div id="command-body"></div>
-        </div>
+        <aside id="side">
+          <div id="status-window" class="win">
+            <div id="status-list"></div>
+          </div>
+          <div id="command-window" class="win">
+            <div class="cmd-head">
+              <span id="turn-label"></span>
+              <button id="speed-btn" class="mini">はやさ ×1</button>
+            </div>
+            <div id="command-body"></div>
+          </div>
+        </aside>
       </div>
     </section>
   </div>

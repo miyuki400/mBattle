@@ -56,8 +56,10 @@
   }
 
   function spellText(d) {
-    if (!d.spells.length) return '<span class="muted">呪文なし</span>';
-    return d.spells.map((id) => MB.SPELLS[id].name).join('・');
+    const list = d.spells.map((id) => MB.SPELLS[id].name);
+    if (d.heavy) list.push(d.heavy.name + '（ノックバック）');
+    if (!list.length) return '<span class="muted">呪文なし</span>';
+    return list.join('・');
   }
 
   class Setup {
