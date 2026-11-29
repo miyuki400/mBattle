@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>mBattle</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DotGothic16&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <div id="app">
+    <!-- ================= 編成画面 ================= -->
+    <section id="setup-screen">
+      <header class="title-bar win">
+        <h1>mBattle</h1>
+        <p>バトル編成 ― 味方と敵を決めて「バトル開始」</p>
+      </header>
+
+      <h2 class="sec">みかた</h2>
+      <div id="party-list" class="cards"></div>
+
+      <h2 class="sec">てき</h2>
+      <div id="enemy-list" class="cards"></div>
+
+      <div class="two-col">
+        <div>
+          <h2 class="sec">どうぐ</h2>
+          <div id="item-list" class="win items"></div>
+        </div>
+        <div>
+          <h2 class="sec">オプション</h2>
+          <div class="win opts">
+            <label><input type="checkbox" id="opt-obstacles"> 障害物（岩・草むら）を置く</label>
+            <label>戦闘スピード
+              <select id="opt-speed">
+                <option value="1">ふつう</option>
+                <option value="2">はやい</option>
+              </select>
+            </label>
+          </div>
+        </div>
+      </div>
+
+      <div class="start-row">
+        <button id="reset-btn" class="sub">初期値に戻す</button>
+        <span id="start-note"></span>
+        <button id="start-btn" class="go">バトル開始</button>
+      </div>
+
+      <details class="win howto">
+        <summary>あそびかた</summary>
+        <ul>
+          <li>素早さの高い順に1人ずつ行動します。行動するたびに<b>行動力</b>を消費し、なくなるとその場で待機して次のキャラへ。</li>
+          <li><b>主人公</b>だけを操作します。矢印キー（WASD）か、フィールドをクリック／タップで移動。敵にぶつかると攻撃（行動力 12）。</li>
+          <li>「じゅもん」は対象・範囲・方向をクリックして発動。直線の呪文は一列に並んだ敵をまとめて貫きます。</li>
+          <li>仲間と敵は自動で動きます。<b>スペースキー</b>か「ポーズ」で止めて、行動中の仲間の行動力でアイテムを使えます。</li>
+          <li>どちらかが全滅したらバトルエンド。</li>
+        </ul>
+      </details>
+    </section>
+
+    <!-- ================= バトル画面 ================= -->
+    <section id="battle-screen" hidden>
+      <div id="msg-window" class="win empty"><span id="msg-text"></span></div>
+      <div id="field-wrap">
+        <canvas id="field" width="640" height="400"></canvas>
+        <div id="pause-badge" hidden>PAUSE</div>
+        <button id="speed-btn" class="mini">はやさ ×1</button>
+        <div id="result" hidden>
+          <div class="win result-box">
+            <p id="result-title"></p>
+            <p class="end">― バトルエンド ―</p>
+            <button id="result-btn">編成画面にもどる</button>
+          </div>
+        </div>
+      </div>
+      <div id="bottom">
+        <div id="status-window" class="win">
+          <div id="status-list"></div>
+        </div>
+        <div id="command-window" class="win">
+          <div id="turn-label"></div>
+          <div id="command-body"></div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <script src="js/data.js"></script>
+  <script src="js/sprites.js"></script>
+  <script src="js/battle.js"></script>
+  <script src="js/ai.js"></script>
+  <script src="js/ui.js"></script>
+  <script src="js/setup.js"></script>
+  <script src="js/main.js"></script>
+</body>
+</html>
