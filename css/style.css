@@ -100,9 +100,9 @@ h2.sec {
 
 .card-head { display: flex; align-items: center; gap: 8px; }
 .spr {
-  width: 48px; height: 48px;
+  width: 48px; height: 72px;
   image-rendering: pixelated;
-  background: #2f6e2c;
+  background: #000;
   border: 1px solid #000;
   border-radius: 3px;
   flex: none;
@@ -207,9 +207,9 @@ button.sub { font-size: 13px; }
 }
 #field {
   display: block;
-  height: clamp(420px, calc(100vh - 120px), 768px);
+  height: clamp(400px, calc(100vh - 120px), 736px);
   width: auto;
-  aspect-ratio: 7 / 8;
+  aspect-ratio: 22 / 23;
   image-rendering: pixelated;
   touch-action: manipulation;
   cursor: crosshair;

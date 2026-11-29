@@ -36,7 +36,7 @@
         const t = this.battle.targeting;
         if (!u) return;
         if ((t.kind === 'allyUnit' && u.alive) || (t.kind === 'deadAlly' && !u.alive)) {
-          if (t.range == null || Math.hypot(u.x - t.from.x, u.y - t.from.y) <= t.range + C.RADIUS) this.battle.pickTarget(u);
+          if (this.battle.inRange(t, u)) this.battle.pickTarget(u);
           else this.flashMessage('そこには届かない', 700, 'warn');
         }
       };
@@ -144,7 +144,7 @@
         html = btn('spell', 'じゅもん', { disabled: !canSpell }) +
           btn('item', 'どうぐ', { disabled: !b.canUseItem() }) +
           btn('wait', 'たいき') +
-          '<p class="hint">矢印キー / クリックで移動。敵にぶつかると攻撃</p>';
+          `<p class="hint">矢印キー / クリックで移動（半歩＝行動力1）。敵にぶつかると攻撃（行動力${C.ATTACK_AP}）</p>`;
       } else if (state === 'busy') {
         html = '<p class="hint">…</p>';
       } else if (state === 'paused') {

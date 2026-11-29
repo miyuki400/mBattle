@@ -1,17 +1,25 @@
 // =============================================================
-// mBattle - バトルエンジン
-//  ・盤上の駒（ユニット）が自由に移動し、敵味方が接触すると攻撃
-//  ・行動力（AP）を消費して移動・攻撃・呪文・アイテム
+// mBattle - バトルエンジン（半歩グリッド版）
+//  ・正方形のマス目フィールド。キャラは1マスの駒（見た目は縦1.5マス）
+//  ・移動は半歩単位（8方向）。半歩 = 行動力1、1マス = 行動力2
+//  ・敵味方が接触すると攻撃（通常攻撃はノックバックなし・メッセージなし）
 //  ・素早さ順に1体ずつ行動。主人公だけプレイヤー操作、他はAI
+//
+// 座標
+//  ・u.hx, u.hy … 駒の左上の位置（半歩単位の整数）。駒は2×2半歩を占める
+//  ・u.x, u.y   … 駒の中心（マス単位）。距離・射程の計算に使う
 // =============================================================
 (function () {
   const C = MB.CONST;
-  const R = C.RADIUS;
-  const S = C.SCALE;
+  const S = C.SCALE, CELL = C.CELL, N = C.GRID, HN = N * 2, TOP = C.TOP_MARGIN;
+  const HALF = CELL / 2;
+  const FW = N * CELL, FH = N * CELL + TOP;
   const rand = (a, b) => a + Math.random() * (b - a);
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
-  MB.util = { rand, clamp, dist };
+  const cheb = (a, b) => Math.max(Math.abs(a.hx - b.hx), Math.abs(a.hy - b.hy));
+  const DIRS = [[-1, -1], [0, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [0, 1], [1, 1]];
+  MB.util = { rand, clamp, dist, cheb };
 
   class Unit {
     constructor(def, side, uid) {
@@ -27,28 +35,35 @@
       this.ai = def.ai;
       this.isHero = !!def.isHero;
       this.heavy = def.heavy || null;
-      this.dir = side === 'ally' ? 'up' : 'down';   // 味方は後ろ姿、敵は正面
-      this.x = 0; this.y = 0;
+      this.hx = 0; this.hy = 0;   // 論理位置（半歩）
+      this.rx = 0; this.ry = 0;   // 描画位置（半歩・補間される）
       this.alive = true;
       this.face = 1;
-      this.ox = 0; this.oy = 0;   // 演出用のずれ
+      this.ox = 0; this.oy = 0;   // 攻撃の踏み込み（ドット）
       this.flash = 0;
       this.fade = 1;
-      this.walk = 0;
+      this.steps = 0;
     }
+    get x() { return (this.hx + 1) / 2; }
+    get y() { return (this.hy + 1) / 2; }
     get hpRate() { return this.hp / this.maxHp; }
+    // 描画用の中心（ドット）
+    get px() { return (this.rx + 1) * HALF; }
+    get py() { return (this.ry + 1) * HALF + TOP; }
   }
+
+  // マス単位の座標 → ドット
+  const toPx = (x, y) => ({ x: x * CELL, y: y * CELL + TOP });
 
   class Battle {
     constructor(config, canvas, ui) {
       this.cfg = config;
       this.canvas = canvas;
-      canvas.width = C.FIELD_W * S;
-      canvas.height = C.FIELD_H * S;
+      canvas.width = FW * S;
+      canvas.height = FH * S;
       this.ctx = canvas.getContext('2d');
       this.ui = ui;
       this.units = [];
-      this.obstacles = [];
       this.effects = [];
       this.popups = [];
       this.frameWaiters = [];
@@ -61,7 +76,7 @@
       this.player = null;      // 主人公ターン中の状態
       this.targeting = null;   // 対象選択中の状態
       this.keys = {};
-      this.mouse = { x: 0, y: 0, inside: false };
+      this.mouse = { x: 0, y: 0, inside: false };   // マス単位
       this.round = 0;
       this.time = 0;
       this.destroyed = false;
@@ -86,76 +101,45 @@
     placeUnits() {
       const allies = this.units.filter((u) => u.side === 'ally');
       const enemies = this.units.filter((u) => u.side === 'enemy');
-      const W = C.FIELD_W, H = C.FIELD_H;
-      // 味方：下側に横並び（互い違い）
+      const colOf = (i, n) => clamp(Math.round(((N / (n + 1)) * (i + 1)) * 2 - 1), 0, HN - 2);
+      // 味方：下側。互い違いに半歩ずらす
       allies.forEach((u, i) => {
-        u.x = (W / (allies.length + 1)) * (i + 1) + rand(-3, 3);
-        u.y = H - 22 - (i % 2) * 14 + rand(-2, 2);
+        u.hx = colOf(i, allies.length);
+        u.hy = HN - 4 + (i % 2);
       });
-      // 敵：上側に横並び（多ければ複数列）
-      const perRow = Math.min(6, Math.max(1, Math.ceil(enemies.length / Math.ceil(enemies.length / 6))));
+      // 敵：上側。多ければ複数段
+      const rows = Math.max(1, Math.ceil(enemies.length / 8));
+      const perRow = Math.ceil(enemies.length / rows);
       enemies.forEach((u, i) => {
         const row = Math.floor(i / perRow);
         const inRow = Math.min(perRow, enemies.length - row * perRow);
         const col = i % perRow;
-        u.x = (W / (inRow + 1)) * (col + 1) + rand(-4, 4);
-        u.y = 24 + row * 24 + (col % 2) * 6 + rand(-2, 2);
+        u.hx = colOf(col, inRow);
+        u.hy = 2 + row * 3 + (col % 2);
       });
-      if (this.cfg.obstacles) {
-        const top = 24 + Math.ceil(enemies.length / perRow) * 24 + 14;
-        let tries = 0;
-        const want = 4 + Math.floor(Math.random() * 3);
-        while (this.obstacles.length < want && tries++ < 300) {
-          const ob = {
-            x: rand(16, W - 16), y: rand(Math.max(70, top), H - 62), r: 7,
-            kind: Math.random() < 0.5 ? 'rock' : 'bush',
-          };
-          const clash = this.obstacles.some((o) => Math.hypot(o.x - ob.x, o.y - ob.y) < 34) ||
-            this.units.some((u) => Math.hypot(u.x - ob.x, u.y - ob.y) < 26);
-          if (!clash) this.obstacles.push(ob);
-        }
-      }
+      this.units.forEach((u) => { u.rx = u.hx; u.ry = u.hy; });
     }
 
+    // 黒地にうっすらマス目
     buildBackground() {
       const bg = document.createElement('canvas');
-      bg.width = C.FIELD_W * S; bg.height = C.FIELD_H * S;
+      bg.width = FW * S; bg.height = FH * S;
       const g = bg.getContext('2d');
-      g.imageSmoothingEnabled = false;
-      g.scale(S, S);
-      g.fillStyle = '#3f8a3a';
-      g.fillRect(0, 0, C.FIELD_W, C.FIELD_H);
-      // 市松の草タイル
-      for (let ty = 0; ty < C.FIELD_H; ty += 16) {
-        for (let tx = 0; tx < C.FIELD_W; tx += 16) {
-          if (((tx + ty) / 16) % 2 === 0) {
-            g.fillStyle = '#3a8236';
-            g.fillRect(tx, ty, 16, 16);
-          }
+      g.fillStyle = '#000';
+      g.fillRect(0, 0, bg.width, bg.height);
+      const top = TOP * S, cs = CELL * S;
+      g.fillStyle = '#1a1c30';
+      for (let i = 0; i <= N; i++) {
+        g.fillRect(i * cs - (i === N ? 2 : 0), top, 2, N * cs);
+        g.fillRect(0, top + i * cs - (i === N ? 2 : 0), N * cs, 2);
+      }
+      // 半歩の位置に小さな点
+      g.fillStyle = '#141626';
+      for (let y = 0; y < N; y++) {
+        for (let x = 0; x < N; x++) {
+          g.fillRect(x * cs + cs / 2 - 1, top + y * cs + cs / 2 - 1, 3, 3);
         }
       }
-      // 草のぽつぽつ
-      for (let i = 0; i < 360; i++) {
-        const x = Math.floor(rand(0, C.FIELD_W)), y = Math.floor(rand(0, C.FIELD_H));
-        g.fillStyle = Math.random() < 0.6 ? '#5aa84e' : '#2c6a2a';
-        g.fillRect(x, y, 1, 2);
-      }
-      for (let i = 0; i < 24; i++) {
-        const x = Math.floor(rand(0, C.FIELD_W)), y = Math.floor(rand(0, C.FIELD_H));
-        g.fillStyle = Math.random() < 0.5 ? '#f4e870' : '#ffffff';
-        g.fillRect(x, y, 1, 1);
-      }
-      // 土の道
-      g.fillStyle = 'rgba(150,110,60,0.35)';
-      for (let y = 0; y < C.FIELD_H; y += 2) {
-        const x = C.FIELD_W / 2 + Math.sin(y / 46) * 22;
-        g.fillRect(x - 7, y, 14, 2);
-      }
-      this.obstacles.forEach((o) => {
-        g.fillStyle = 'rgba(0,0,0,0.25)';
-        g.beginPath(); g.ellipse(o.x, o.y + 5, 8, 3, 0, 0, Math.PI * 2); g.fill();
-        g.drawImage(MB.Sprites.get(o.kind), Math.round(o.x - 8), Math.round(o.y - 10));
-      });
       this.bg = bg;
     }
 
@@ -201,12 +185,12 @@
       this.canvas.removeEventListener('contextmenu', this.onContext);
     }
 
+    // 画面座標 → マス単位
     toField(e) {
       const r = this.canvas.getBoundingClientRect();
-      return {
-        x: ((e.clientX - r.left) / r.width) * C.FIELD_W,
-        y: ((e.clientY - r.top) / r.height) * C.FIELD_H,
-      };
+      const px = ((e.clientX - r.left) / r.width) * FW;
+      const py = ((e.clientY - r.top) / r.height) * FH;
+      return { x: px / CELL, y: (py - TOP) / CELL };
     }
 
     // ---------------- 時間管理 ----------------
@@ -270,7 +254,6 @@
           .map((u) => ({ u, k: u.spd + rand(0, 6) }))
           .sort((a, b) => b.k - a.k)
           .map((o) => o.u);
-        this.order = order;
         for (const u of order) {
           if (this.over) break;
           if (!u.alive) continue;
@@ -305,7 +288,7 @@
     async playerTurn(u) {
       this.player = { u, moveTarget: null, ended: false, pending: null, busy: false };
       while (!this.player.ended && u.alive && !this.over) {
-        const dt = await this.frame();
+        await this.frame();
         const P = this.player;
         if (P.pending) {
           const f = P.pending; P.pending = null;
@@ -323,34 +306,16 @@
         if (k.arrowdown || k.s) dy += 1;
         if (dx || dy) {
           P.moveTarget = null;
+          P.busy = true;
+          const r = await this.tryStep(u, dx, dy, true);
+          P.busy = false;
+          if (r === 'noap') { this.ui.flashMessage('行動力が足りない', 900, 'warn'); this.keys = {}; }
         } else if (P.moveTarget) {
-          dx = P.moveTarget.x - u.x; dy = P.moveTarget.y - u.y;
-          if (Math.hypot(dx, dy) < 1) { P.moveTarget = null; dx = dy = 0; }
-        }
-        if ((dx || dy) && u.ap > 0.05) {
-          let step = Math.min(C.MOVE_SPEED * dt, u.ap / C.AP_PER_PX);
-          if (P.moveTarget) step = Math.min(step, Math.hypot(dx, dy));
-          let r = this.stepUnit(u, dx, dy, step);
-          if (r.contact && r.contact.side !== u.side) {
-            P.moveTarget = null;
-            if (u.ap >= C.ATTACK_AP) {
-              P.busy = true;
-              await this.attack(u, r.contact);
-              P.busy = false;
-            } else {
-              this.ui.flashMessage('行動力が足りない', 900, 'warn');
-              this.keys = {};
-            }
-          } else if (r.contact || r.blocked) {
-            // 障害物や味方に沿ってすべる
-            const ang = Math.atan2(dy, dx);
-            let slid = false;
-            for (const a of [0.7, -0.7, 1.3, -1.3]) {
-              const rr = this.stepUnit(u, Math.cos(ang + a), Math.sin(ang + a), step * 0.8);
-              if (rr.moved) { slid = true; break; }
-            }
-            if (!slid && P.moveTarget) P.moveTarget = null;
-          }
+          P.busy = true;
+          const r = await this.stepAlong(u, P.moveTarget.hx, P.moveTarget.hy, true);
+          P.busy = false;
+          if (r !== 'moved') P.moveTarget = null;
+          if (r === 'noap') this.ui.flashMessage('行動力が足りない', 900, 'warn');
         }
         if (u.ap < 1) {
           await this.wait(250);
@@ -368,126 +333,148 @@
     }
 
     // ---------------- 移動 ----------------
-    isFree(x, y, self) {
-      if (x < R || y < R || x > C.FIELD_W - R || y > C.FIELD_H - R) return false;
-      if (this.obstacles.some((o) => Math.hypot(o.x - x, o.y - y) < o.r + R)) return false;
-      return !this.units.some((o) => o !== self && o.alive && Math.hypot(o.x - x, o.y - y) < R * 2);
-    }
+    inBounds(hx, hy) { return hx >= 0 && hy >= 0 && hx <= HN - 2 && hy <= HN - 2; }
 
-    // 1ステップ移動。接触したユニットか、ふさがれたかを返す
-    stepUnit(u, dx, dy, step, noAp) {
-      const l = Math.hypot(dx, dy);
-      if (l < 1e-6 || step <= 0) return { moved: 0 };
-      dx /= l; dy /= l;
-      if (Math.abs(dx) > 0.35) u.face = dx > 0 ? 1 : -1;
-      const nx = clamp(u.x + dx * step, R, C.FIELD_W - R);
-      const ny = clamp(u.y + dy * step, R, C.FIELD_H - R);
+    // その位置に駒を置いたとき重なる相手（敵を優先）
+    occupantAt(hx, hy, self) {
+      let hit = null;
       for (const o of this.units) {
-        if (o === u || !o.alive) continue;
-        const nd = Math.hypot(nx - o.x, ny - o.y);
-        if (nd < R * 2 && nd < Math.hypot(u.x - o.x, u.y - o.y)) return { contact: o, moved: 0 };
+        if (o === self || !o.alive) continue;
+        if (Math.abs(o.hx - hx) < 2 && Math.abs(o.hy - hy) < 2) {
+          if (!hit || (self && o.side !== self.side)) hit = o;
+        }
       }
-      for (const o of this.obstacles) {
-        const nd = Math.hypot(nx - o.x, ny - o.y);
-        if (nd < R + o.r && nd < Math.hypot(u.x - o.x, u.y - o.y)) return { blocked: true, moved: 0 };
-      }
-      const moved = Math.hypot(nx - u.x, ny - u.y);
-      if (moved < 0.001) return { blocked: true, moved: 0 };
-      u.x = nx; u.y = ny;
-      u.walk += moved;
-      if (!noAp) u.ap = Math.max(0, u.ap - moved * C.AP_PER_PX);
-      return { moved };
+      return hit;
     }
 
-    // 目的地まで移動（AI用）。途中で敵に触れたら攻撃する
-    // opts.attack=false で攻撃しない / opts.budget で使うAPの上限 / opts.stopAt で手前で止まる
-    async moveTo(u, tx, ty, opts = {}) {
+    isFree(hx, hy, self) { return this.inBounds(hx, hy) && !this.occupantAt(hx, hy, self); }
+
+    // 半歩動かす（行動力1）。敵に触れたら攻撃
+    // 戻り値: moved / attacked / contact / blocked / noap
+    async tryStep(u, dx, dy, attack) {
+      const nx = u.hx + dx, ny = u.hy + dy;
+      if (dx) u.face = dx > 0 ? 1 : -1;
+      if (!this.inBounds(nx, ny)) return 'blocked';
+      const o = this.occupantAt(nx, ny, u);
+      if (o) {
+        if (o.side === u.side) return 'blocked';
+        if (!attack) return 'contact';
+        if (u.ap < C.ATTACK_AP) return 'noap';
+        await this.attack(u, o);
+        return 'attacked';
+      }
+      if (u.ap < 1) return 'noap';
+      u.ap -= 1;
+      await this.slide(u, nx, ny, C.STEP_TIME);
+      return 'moved';
+    }
+
+    async slide(u, nx, ny, sec) {
+      const fx = u.rx, fy = u.ry;
+      u.hx = nx; u.hy = ny;
+      u.steps++;
+      await this.tween(sec, (p) => { u.rx = fx + (nx - fx) * p; u.ry = fy + (ny - fy) * p; });
+      u.rx = nx; u.ry = ny;
+    }
+
+    // 半歩グリッド上の最短経路（8方向・BFS）。
+    // 味方の駒は通れない。attack のときは敵の駒に「ぶつかる」所までを経路に含める。
+    // 目標に届かなければ、いちばん近づける所までの経路を返す
+    findPath(u, thx, thy, attack) {
+      const key = (x, y) => y * 64 + x;
+      const metric = (x, y) => Math.max(Math.abs(thx - x), Math.abs(thy - y)) + Math.hypot(thx - x, thy - y) * 0.001;
+      const prev = new Map([[key(u.hx, u.hy), null]]);
+      const q = [[u.hx, u.hy]];
+      let best = [u.hx, u.hy], bestM = metric(u.hx, u.hy);
+      for (let i = 0; i < q.length; i++) {
+        const [x, y] = q[i];
+        if (x === thx && y === thy) break;
+        for (const [dx, dy] of DIRS) {
+          const nx = x + dx, ny = y + dy;
+          const k = key(nx, ny);
+          if (!this.inBounds(nx, ny) || prev.has(k)) continue;
+          const o = this.occupantAt(nx, ny, u);
+          if (o && (o.side === u.side || !attack)) continue;
+          prev.set(k, [x, y]);
+          const m = metric(nx, ny);
+          if (m < bestM - 1e-9) { bestM = m; best = [nx, ny]; }
+          if (!o) q.push([nx, ny]);   // 敵の駒にぶつかる所は行き止まり
+        }
+      }
+      const path = [];
+      let cur = best;
+      while (cur && !(cur[0] === u.hx && cur[1] === u.hy)) {
+        path.unshift(cur);
+        cur = prev.get(key(cur[0], cur[1]));
+      }
+      return path;
+    }
+
+    // 経路にそって1歩進む
+    async stepAlong(u, thx, thy, attack) {
+      if (u.hx === thx && u.hy === thy) return 'arrived';
+      const path = this.findPath(u, thx, thy, attack);
+      if (!path.length) return 'blocked';
+      const [nx, ny] = path[0];
+      const r = await this.tryStep(u, nx - u.hx, ny - u.hy, attack);
+      if (r === 'contact' || r === 'blocked') return path.length === 1 ? r : 'blocked';
+      return r;
+    }
+
+    // 目標（マス座標の中心）まで移動（AI用）。途中で敵に触れたら攻撃
+    // opts.attack=false で攻撃しない / opts.budget で使う行動力の上限 / opts.stopAt で手前（マス）で止まる
+    async moveTo(u, x, y, opts = {}) {
+      const thx = clamp(Math.round(x * 2 - 1), 0, HN - 2);
+      const thy = clamp(Math.round(y * 2 - 1), 0, HN - 2);
+      const attack = opts.attack !== false;
       const startAp = u.ap;
-      const stopAt = opts.stopAt || 0.6;
-      const bias = Math.random() < 0.5 ? 1 : -1;
-      let stuck = 0, detour = null;
-      tx = clamp(tx, R, C.FIELD_W - R);
-      ty = clamp(ty, R, C.FIELD_H - R);
+      let lastDist = Infinity, stall = 0;
       while (true) {
         if (!u.alive || this.over) return 'abort';
-        const d = Math.hypot(tx - u.x, ty - u.y);
-        if (d <= stopAt) return 'arrived';
-        if (u.ap < 0.05) return 'noap';
-        const spent = startAp - u.ap;
-        if (opts.budget != null && spent >= opts.budget - 0.01) return 'budget';
-        const dt = await this.frame();
-        if (!u.alive || this.over) return 'abort';
-        let step = Math.min(d - stopAt + 0.05, C.MOVE_SPEED * dt, u.ap / C.AP_PER_PX);
-        if (opts.budget != null) step = Math.min(step, (opts.budget - (startAp - u.ap)) / C.AP_PER_PX);
-        if (step <= 0) return 'budget';
-        let dx = tx - u.x, dy = ty - u.y;
-        if (detour) {
-          dx = detour.dx; dy = detour.dy;
-          detour.left -= step;
-          if (detour.left <= 0) detour = null;
-        }
-        let r = this.stepUnit(u, dx, dy, step);
-        if (r.contact) {
-          if (r.contact.side !== u.side && opts.attack !== false) {
-            if (u.ap >= C.ATTACK_AP) {
-              await this.attack(u, r.contact);
-              return 'attacked';
-            }
-            return 'noap';
-          }
-          r = { blocked: true };
-        }
-        if (r.blocked) {
-          detour = null;
-          if (++stuck > 45) return 'blocked';
-          const base = Math.atan2(dy, dx);
-          let ok = false;
-          for (const a of [0.6, -0.6, 1.2, -1.2, 1.8, -1.8, 2.5, -2.5]) {
-            const ang = base + a * bias;
-            const rr = this.stepUnit(u, Math.cos(ang), Math.sin(ang), step);
-            if (rr.moved) {
-              detour = { dx: Math.cos(ang), dy: Math.sin(ang), left: 8 };
-              ok = true;
-              break;
-            }
-          }
-          if (!ok) return 'blocked';
-        } else if (stuck > 0) {
-          stuck -= 0.5;
-        }
+        if (u.hx === thx && u.hy === thy) return 'arrived';
+        const d = Math.hypot(thx - u.hx, thy - u.hy);
+        if (opts.stopAt != null && d / 2 <= opts.stopAt) return 'arrived';
+        if (u.ap < 1) return 'noap';
+        if (opts.budget != null && startAp - u.ap >= opts.budget) return 'budget';
+        const r = await this.stepAlong(u, thx, thy, attack);
+        if (r !== 'moved') return r;
+        // 近づけなくなったら打ち切り（その場で足踏みしない）
+        if (d >= lastDist - 1e-9) { if (++stall > 3) return 'blocked'; } else stall = 0;
+        lastDist = Math.min(lastDist, d);
       }
     }
 
     // ---------------- 攻撃・ダメージ ----------------
     calcPhysical(a, t, power = 1) {
-      let base = a.str * 2 - t.def;
-      base = Math.max(base, a.str * 0.3);
+      let base = a.str - t.def * 0.5;
+      base = Math.max(base, a.str * 0.2);
       return Math.max(1, Math.round(base * power * rand(0.875, 1.125)));
     }
 
     calcMagic(a, t, power) {
-      const base = (a.str + 14) * 2 - t.def * 0.5;
+      const base = (a.str + 14) - t.def * 0.25;
       return Math.max(1, Math.round(base * power * rand(0.9, 1.1)));
     }
 
-    // 体当たり攻撃。通常はノックバックなし（接触したまま）。
-    // heavy を持つ敵はときどき「強打」になり、相手を少し押し返す
+    // 体当たり攻撃。通常はノックバックなし・メッセージなし。
+    // heavy を持つ敵はときどき「強打」になり、名前を出して相手を押し返す
     async attack(a, t) {
       a.ap = Math.max(0, a.ap - C.ATTACK_AP);
-      const dx = t.x - a.x, dy = t.y - a.y;
-      const l = Math.hypot(dx, dy) || 1;
-      const ux = dx / l, uy = dy / l;
-      if (Math.abs(ux) > 0.25) a.face = ux > 0 ? 1 : -1;
+      const sx = Math.sign(t.hx - a.hx), sy = Math.sign(t.hy - a.hy);
+      if (sx) a.face = sx;
       const heavy = a.heavy && Math.random() < a.heavy.chance ? a.heavy : null;
-      this.ui.flashMessage(heavy ? `${a.name}の ${heavy.name}！` : `${a.name}の こうげき`, 750, a.side);
+      if (heavy) {
+        this.ui.showMessage(heavy.name, a.side);
+        await this.wait(250);  // ため
+      }
       const lunge = heavy ? 6 : 4;
-      if (heavy) await this.wait(180);  // ため
-      await this.tween(0.08, (p) => { a.ox = ux * lunge * p; a.oy = uy * lunge * p; });
+      const l = Math.hypot(sx, sy) || 1;
+      await this.tween(0.07, (p) => { a.ox = (sx / l) * lunge * p; a.oy = (sy / l) * lunge * p; });
       const missRate = clamp(0.05 + (t.spd - a.spd) * 0.008, 0.02, 0.22);
-      this.addEffect('slash', t.x, t.y, { dur: 0.25, ang: Math.atan2(uy, ux), big: !!heavy });
+      this.addEffect('slash', t.px, t.py, { dur: 0.25, ang: Math.atan2(sy, sx), big: !!heavy });
       let hit = false;
       if (Math.random() < missRate) {
-        this.popup(t.x, t.y - 16, 'MISS', '#c8d8ff', false, true);
+        this.popup(t, 'MISS', '#c8d8ff', false, true);
       } else {
         hit = true;
         const crit = Math.random() < 1 / 16;
@@ -495,31 +482,29 @@
         if (crit) dmg = Math.round(dmg * 1.5);
         this.damage(t, dmg, crit || !!heavy);
       }
-      await this.tween(0.1, (p) => { a.ox = ux * lunge * (1 - p); a.oy = uy * lunge * (1 - p); });
+      await this.tween(0.09, (p) => { a.ox = (sx / l) * lunge * (1 - p); a.oy = (sy / l) * lunge * (1 - p); });
       a.ox = a.oy = 0;
       // 強打だけ相手を押し返す
       if (heavy && hit && t.alive) {
-        let left = heavy.knock;
-        while (left > 0) {
-          const dt = await this.frame();
-          const step = Math.min(left, 110 * dt);
-          const r = this.stepUnit(t, ux, uy, step, true);
-          if (!r.moved) break;
-          left -= step;
+        for (let i = 0; i < heavy.knock; i++) {
+          const nx = t.hx + sx, ny = t.hy + sy;
+          if (!this.isFree(nx, ny, t)) break;
+          await this.slide(t, nx, ny, 0.06);
         }
       }
-      await this.wait(200);
+      await this.wait(heavy ? 350 : 160);
+      if (heavy) this.ui.showMessage('');
     }
 
     damage(t, amount, crit) {
       if (!t.alive) return;
       t.hp = Math.max(0, t.hp - amount);
       t.flash = 0.25;
-      this.popup(t.x, t.y - 16, String(amount), crit ? '#ffe040' : '#ffffff', crit);
+      this.popup(t, String(amount), crit ? '#ffe040' : '#ffffff', crit);
       if (t.hp <= 0) {
         t.alive = false;
         t.ap = 0;
-        this.addEffect('poof', t.x, t.y, { dur: 0.5 });
+        this.addEffect('poof', t.px, t.py, { dur: 0.5 });
         this.checkEnd();
       }
     }
@@ -528,12 +513,12 @@
       if (!t.alive) return;
       const v = Math.min(t.maxHp - t.hp, Math.round(amount));
       t.hp += v;
-      this.popup(t.x, t.y - 16, String(v), '#7dffa0');
-      this.addEffect('sparkle', t.x, t.y, { dur: 0.6, color: '#7dffa0' });
+      this.popup(t, String(v), '#7dffa0');
+      this.addEffect('sparkle', t.px, t.py, { dur: 0.6, color: '#7dffa0' });
     }
 
-    popup(x, y, text, color, big, small) {
-      this.popups.push({ x, y, text, color, big: !!big, small: !!small, t: 0, dur: 1.2 });
+    popup(u, text, color, big, small) {
+      this.popups.push({ x: u.px, y: u.py - 18, text, color, big: !!big, small: !!small, t: 0, dur: 1.2 });
     }
 
     addEffect(type, x, y, o = {}) {
@@ -546,51 +531,53 @@
 
     spellSide(u, sp) { return sp.target === 'ally' ? u.side : (u.side === 'ally' ? 'enemy' : 'ally'); }
 
+    // from: {x,y}（マス）から角度 ang の直線上にいる相手
     lineTargets(from, ang, sp, side) {
       const cx = Math.cos(ang), cy = Math.sin(ang);
       return this.units.filter((o) => {
         if (!o.alive || o.side !== side) return false;
         const vx = o.x - from.x, vy = o.y - from.y;
         const t = vx * cx + vy * cy;
-        if (t < 0 || t > sp.length + R) return false;
-        return Math.abs(vx * cy - vy * cx) <= sp.width / 2 + R;
+        if (t < 0.3 || t > sp.length + 0.5) return false;
+        return Math.abs(vx * cy - vy * cx) <= sp.width / 2 + 0.25;
       });
     }
 
     areaTargets(cx, cy, radius, side) {
-      return this.units.filter((o) => o.alive && o.side === side && Math.hypot(o.x - cx, o.y - cy) <= radius + R * 0.5);
+      return this.units.filter((o) => o.alive && o.side === side && Math.hypot(o.x - cx, o.y - cy) <= radius + 0.25);
     }
 
-    // target: 単体=Unit / 範囲={x,y} / 直線={ang}
+    // target: 単体=Unit / 範囲={x,y}（マス） / 直線={ang}
     async cast(u, spellId, target) {
       const sp = MB.SPELLS[spellId];
       if (!sp || u.ap < sp.ap || !u.alive) return false;
       u.ap -= sp.ap;
       this.ui.showMessage(sp.name, u.side);
-      this.addEffect('cast', u.x, u.y, { dur: 0.45, color: sp.color });
+      this.addEffect('cast', u.px, u.py, { dur: 0.45, color: sp.color });
       await this.wait(450);
       const side = this.spellSide(u, sp);
       const apply = (t) => {
-        if (sp.heal) this.heal(t, sp.heal * rand(0.9, 1.1) + u.str * 0.4);
+        if (sp.heal) this.heal(t, sp.heal * rand(0.9, 1.1) + u.str * 0.3);
         else if (sp.physical) this.damage(t, this.calcPhysical(u, t, sp.power));
         else this.damage(t, this.calcMagic(u, t, sp.power));
       };
       if (sp.type === 'single') {
         if (target && target.alive) {
-          if (sp.range > 40) {
-            this.addEffect('bolt', u.x, u.y, { dur: 0.25, tx: target.x, ty: target.y, color: sp.color });
+          if (sp.range > 2) {
+            this.addEffect('bolt', u.px, u.py, { dur: 0.25, tx: target.px, ty: target.py, color: sp.color });
             await this.wait(220);
           }
-          this.addEffect('burst', target.x, target.y, { dur: 0.45, color: sp.color, r: 12 });
+          this.addEffect('burst', target.px, target.py, { dur: 0.45, color: sp.color, r: 12 });
           apply(target);
         }
       } else if (sp.type === 'area') {
         const c = sp.range === 0 ? { x: u.x, y: u.y } : target;
-        this.addEffect('ring', c.x, c.y, { dur: 0.6, color: sp.color, r: sp.radius });
+        const p = toPx(c.x, c.y);
+        this.addEffect('ring', p.x, p.y, { dur: 0.6, color: sp.color, r: sp.radius * CELL });
         await this.wait(200);
         this.areaTargets(c.x, c.y, sp.radius, side).forEach(apply);
       } else if (sp.type === 'line') {
-        this.addEffect('beam', u.x, u.y, { dur: 0.6, color: sp.color, ang: target.ang, len: sp.length, w: sp.width });
+        this.addEffect('beam', u.px, u.py, { dur: 0.6, color: sp.color, ang: target.ang, len: sp.length * CELL, w: sp.width * CELL * 0.8 });
         await this.wait(150);
         this.lineTargets(u, target.ang, sp, side).forEach(apply);
       }
@@ -619,27 +606,34 @@
         target.hp = Math.max(1, Math.round(target.maxHp * it.revive));
         target.ap = 0;
         target.fade = 1;
-        // 重なっていたら少しずらす
-        for (let i = 0; i < 30 && !this.isFree(target.x, target.y, target); i++) {
-          target.x = clamp(target.x + rand(-6, 6), R, C.FIELD_W - R);
-          target.y = clamp(target.y + rand(-6, 6), R, C.FIELD_H - R);
+        // 重なっていたら近くの空きへ
+        if (!this.isFree(target.hx, target.hy, target)) {
+          let best = null;
+          for (let r = 1; r < 6 && !best; r++) {
+            for (const [dx, dy] of DIRS) {
+              const nx = target.hx + dx * r, ny = target.hy + dy * r;
+              if (this.isFree(nx, ny, target)) { best = [nx, ny]; break; }
+            }
+          }
+          if (best) { target.hx = target.rx = best[0]; target.hy = target.ry = best[1]; }
         }
-        this.addEffect('sparkle', target.x, target.y, { dur: 0.8, color: '#fff7a0' });
-        this.popup(target.x, target.y - 16, 'ふっかつ', '#fff7a0', false, true);
+        this.addEffect('sparkle', target.px, target.py, { dur: 0.8, color: '#fff7a0' });
+        this.popup(target, 'ふっかつ', '#fff7a0', false, true);
       }
       if (it.damage) {
-        this.addEffect('bolt', u.x, u.y, { dur: 0.2, tx: target.x, ty: target.y, color: '#ffb040' });
-        this.addEffect('ring', target.x, target.y, { dur: 0.6, color: '#ff8030', r: it.radius });
+        const p = toPx(target.x, target.y);
+        this.addEffect('bolt', u.px, u.py, { dur: 0.2, tx: p.x, ty: p.y, color: '#ffb040' });
+        this.addEffect('ring', p.x, p.y, { dur: 0.6, color: '#ff8030', r: it.radius * CELL });
         this.areaTargets(target.x, target.y, it.radius, 'enemy').forEach((t) => this.damage(t, Math.round(it.damage * rand(0.9, 1.1))));
       }
       return true;
     }
 
     // ---------------- 対象選択 ----------------
-    // kind: enemyUnit / allyUnit / deadAlly / point / direction / self
+    // kind: enemyUnit / allyUnit / deadAlly / point / direction
     beginTargeting(t) {
       this.targeting = t;
-      this.ui.showMessage(t.prompt || '');
+      this.ui.showMessage(t.prompt || '', 'ally');
     }
 
     cancelTargeting() {
@@ -650,39 +644,39 @@
       if (cb) cb();
     }
 
+    // マス座標の点にいる駒（見た目の縦1.5マスも含めて判定）
     unitAt(x, y, pred) {
-      let best = null, bd = 12;
+      let best = null, bd = 9;
       this.units.forEach((u) => {
         if (!pred(u)) return;
-        const d = Math.hypot(u.x - x, u.y - 3 - y);
+        if (Math.abs(x - u.x) > 0.55 || y < u.y - 1.05 || y > u.y + 0.55) return;
+        const d = Math.hypot(x - u.x, y - u.y);
         if (d < bd) { bd = d; best = u; }
       });
       return best;
     }
 
-    // 対象選択の判定。成功なら対象を返す
+    inRange(t, p) { return t.range == null || Math.hypot(p.x - t.from.x, p.y - t.from.y) <= t.range + 0.25; }
+
     resolveTarget(x, y) {
       const t = this.targeting;
-      const from = t.from;
-      const inRange = (p) => t.range == null || Math.hypot(p.x - from.x, p.y - from.y) <= t.range + R;
       if (t.kind === 'enemyUnit') {
         const u = this.unitAt(x, y, (o) => o.alive && o.side === 'enemy');
-        return u && inRange(u) ? u : null;
+        return u && this.inRange(t, u) ? u : null;
       }
       if (t.kind === 'allyUnit') {
         const u = this.unitAt(x, y, (o) => o.alive && o.side === 'ally');
-        return u && inRange(u) ? u : null;
+        return u && this.inRange(t, u) ? u : null;
       }
       if (t.kind === 'deadAlly') {
-        const u = this.unitAt(x, y, (o) => !o.alive && o.side === 'ally');
-        return u || null;
+        return this.unitAt(x, y, (o) => !o.alive && o.side === 'ally');
       }
       if (t.kind === 'point') {
-        const p = { x: clamp(x, 0, C.FIELD_W), y: clamp(y, 0, C.FIELD_H) };
-        return inRange(p) ? p : null;
+        const p = { x: clamp(x, 0, N), y: clamp(y, 0, N) };
+        return this.inRange(t, p) ? p : null;
       }
       if (t.kind === 'direction') {
-        return { ang: Math.atan2(y - from.y, x - from.x) };
+        return { ang: Math.atan2(y - t.from.y, x - t.from.x) };
       }
       return null;
     }
@@ -703,8 +697,12 @@
         else this.ui.flashMessage('そこには届かない', 700, 'warn');
         return;
       }
-      if (this.player && !this.player.busy && !this.ui.menuOpen) {
-        this.player.moveTarget = { x, y };
+      if (this.player && !this.ui.menuOpen) {
+        // クリックした駒（敵）がいればそこへ、なければクリック位置へ
+        const foe = this.unitAt(x, y, (o) => o.alive && o.side === 'enemy');
+        const hx = foe ? foe.hx : clamp(Math.round(x * 2 - 1), 0, HN - 2);
+        const hy = foe ? foe.hy : clamp(Math.round(y * 2 - 1), 0, HN - 2);
+        this.player.moveTarget = { hx, hy };
       }
     }
 
@@ -727,33 +725,32 @@
       g.drawImage(this.bg, 0, 0);
       g.setTransform(S, 0, 0, S, 0, 0);
 
-      // 主人公の移動可能範囲
-      if (this.player && !this.targeting && !this.player.busy) {
+      // 主人公の移動できる範囲（半歩8方向なので四角）
+      if (this.player && !this.targeting) {
         const u = this.player.u;
-        const r = u.ap / C.AP_PER_PX;
-        if (r > 2) {
-          g.save();
-          g.strokeStyle = 'rgba(255,255,255,0.45)';
-          g.setLineDash([3, 3]);
-          g.lineDashOffset = -this.time * 8;
-          g.lineWidth = 1;
-          g.beginPath(); g.arc(u.x, u.y, r, 0, Math.PI * 2); g.stroke();
-          g.restore();
+        const r = Math.floor(u.ap);
+        if (r > 0) {
+          const x0 = Math.max(0, u.hx - r) * HALF, y0 = Math.max(0, u.hy - r) * HALF + TOP;
+          const x1 = (Math.min(HN - 2, u.hx + r) + 2) * HALF, y1 = (Math.min(HN - 2, u.hy + r) + 2) * HALF + TOP;
+          g.fillStyle = 'rgba(80,120,255,0.10)';
+          g.fillRect(x0, y0, x1 - x0, y1 - y0);
+          g.strokeStyle = 'rgba(140,170,255,0.55)';
+          g.lineWidth = 0.5;
+          g.strokeRect(x0 + 0.25, y0 + 0.25, x1 - x0 - 0.5, y1 - y0 - 0.5);
         }
         if (this.player.moveTarget) {
           const m = this.player.moveTarget;
-          g.strokeStyle = '#fff';
-          g.lineWidth = 1;
-          g.strokeRect(Math.round(m.x) - 2.5, Math.round(m.y) - 2.5, 5, 5);
+          g.strokeStyle = '#ffffff';
+          g.lineWidth = 0.75;
+          g.strokeRect(m.hx * HALF + 0.5, m.hy * HALF + TOP + 0.5, CELL - 1, CELL - 1);
         }
       }
       this.renderTargeting(g);
 
-      // ユニット（y順）
-      const list = this.units.slice().sort((a, b) => a.y - b.y);
+      // 駒（下にいるものほど手前）
+      const list = this.units.slice().sort((a, b) => a.ry - b.ry);
       for (const u of list) this.renderUnit(g, u);
 
-      // エフェクト
       for (const e of this.effects) this.renderEffect(g, e);
 
       // ダメージ数字
@@ -761,15 +758,14 @@
       g.textBaseline = 'middle';
       for (const p of this.popups) {
         const k = p.t / p.dur;
-        // 跳ねてから少し止まって消える
-        const bounce = k < 0.25 ? -Math.sin((k / 0.25) * Math.PI) * 9 : (k < 0.4 ? -Math.sin(((k - 0.25) / 0.15) * Math.PI) * 3 : 0);
+        const bounce = k < 0.25 ? -Math.sin((k / 0.25) * Math.PI) * 8 : (k < 0.4 ? -Math.sin(((k - 0.25) / 0.15) * Math.PI) * 3 : 0);
         const alpha = k > 0.8 ? 1 - (k - 0.8) / 0.2 : 1;
-        const size = p.big ? 17 : (p.small ? 10 : 13);
+        const size = p.big ? 15 : (p.small ? 9 : 12);
         const py = Math.max(size * 0.6, p.y + bounce);
         g.globalAlpha = alpha;
         g.font = `${size}px "DotGothic16", monospace`;
         g.lineJoin = 'round';
-        g.lineWidth = 3.2;
+        g.lineWidth = 3;
         g.strokeStyle = '#000';
         g.strokeText(p.text, p.x, py);
         g.fillStyle = p.color;
@@ -780,84 +776,84 @@
 
     renderUnit(g, u) {
       if (!u.alive && u.side === 'enemy' && u.fade <= 0) return;
-      const x = Math.round(u.x + u.ox), y = Math.round(u.y + u.oy);
-      // 影
-      g.fillStyle = 'rgba(0,0,0,0.3)';
-      g.beginPath(); g.ellipse(x, y + 5, 6, 2.5, 0, 0, Math.PI * 2); g.fill();
+      // 駒の足元（マスの下端）に合わせて描く
+      const left = Math.round(u.rx * HALF + u.ox);
+      const bottom = Math.round((u.ry + 2) * HALF + TOP + u.oy);
       let mode = 'normal';
       if (!u.alive) mode = 'gray';
       else if (u.flash > 0 && Math.floor(u.flash * 30) % 2 === 0) mode = 'flash';
-      const spr = MB.Sprites.get(u.sprite, mode, u.dir);
-      // 歩きの上下ゆれ
-      const bob = u.alive && (u === this.current) ? Math.round(Math.sin(u.walk * 0.5)) : 0;
+      const spr = MB.Sprites.get(u.sprite, mode);
+      // 歩くたびに1ドット上下
+      const bob = u.alive && (u.rx !== u.hx || u.ry !== u.hy) && u.steps % 2 ? -1 : 0;
       g.save();
-      if (!u.alive) g.globalAlpha = u.side === 'enemy' ? Math.max(0, u.fade) : 0.6;
-      g.translate(x, y - 10 + bob);
-      if (u.face < 0) g.scale(-1, 1);
-      if (!u.alive && u.side === 'ally') g.rotate(Math.PI / 2);
-      g.drawImage(spr, -8, -6);
+      if (!u.alive) g.globalAlpha = u.side === 'enemy' ? Math.max(0, u.fade) : 0.7;
+      if (!u.alive && u.side === 'ally') {
+        // 倒れた味方は横に寝かせる
+        g.translate(left + 8, bottom - 6);
+        g.rotate(Math.PI / 2);
+        g.drawImage(spr, -12, -8);
+      } else {
+        g.translate(left + 8, bottom - 24 + bob);
+        if (u.face < 0) g.scale(-1, 1);
+        g.drawImage(spr, -8, 0);
+      }
       g.restore();
       if (!u.alive) return;
-      // HPバー
-      const w = 12;
-      g.fillStyle = '#000';
-      g.fillRect(x - w / 2 - 0.5, y + 6, w + 1, 2);
-      const rate = u.hpRate;
-      g.fillStyle = rate > 0.5 ? '#50e070' : rate > 0.25 ? '#f0d040' : '#f04040';
-      g.fillRect(x - w / 2, y + 6.5, Math.max(0.5, w * rate), 1);
-      // 行動中カーソル
+      // 行動中カーソル＋残り行動力
       if (u === this.current) {
-        const cy = y - 22 + Math.round(Math.sin(this.time * 8) * 1.5);
+        const cx = left + 8;
+        const cy = bottom - 28 + Math.round(Math.sin(this.time * 8) * 1.5);
         g.fillStyle = u.side === 'ally' ? '#ffffff' : '#ff8080';
-        g.beginPath(); g.moveTo(x - 3, cy); g.lineTo(x + 3, cy); g.lineTo(x, cy + 4); g.closePath(); g.fill();
-        g.strokeStyle = '#000'; g.lineWidth = 0.5; g.stroke();
-        // 行動力（頭上の数字）
-        g.font = '8px "DotGothic16", monospace';
+        g.beginPath(); g.moveTo(cx - 3, cy); g.lineTo(cx + 3, cy); g.lineTo(cx, cy + 4); g.closePath(); g.fill();
+        g.font = '9px "DotGothic16", monospace';
         g.textAlign = 'center';
-        g.lineWidth = 2; g.strokeStyle = '#000';
+        g.textBaseline = 'alphabetic';
+        g.lineJoin = 'round';
+        g.lineWidth = 2.5; g.strokeStyle = '#000';
         const s = String(Math.floor(u.ap));
-        g.strokeText(s, x, cy - 6);
+        g.strokeText(s, cx, cy - 2);
         g.fillStyle = '#9fe0ff';
-        g.fillText(s, x, cy - 6);
+        g.fillText(s, cx, cy - 2);
       }
     }
 
     renderTargeting(g) {
       const t = this.targeting;
       if (!t) return;
-      const f = t.from;
+      const f = toPx(t.from.x, t.from.y);
       g.save();
       if (t.range != null && t.range > 0) {
         g.fillStyle = 'rgba(255,255,160,0.10)';
         g.strokeStyle = 'rgba(255,255,160,0.7)';
         g.setLineDash([2, 2]);
-        g.lineWidth = 1;
-        g.beginPath(); g.arc(f.x, f.y, t.range, 0, Math.PI * 2); g.fill(); g.stroke();
+        g.lineWidth = 0.75;
+        g.beginPath(); g.arc(f.x, f.y, t.range * CELL, 0, Math.PI * 2); g.fill(); g.stroke();
       }
       g.setLineDash([]);
       const m = this.mouse;
       if (t.kind === 'direction') {
-        const ang = Math.atan2(m.y - f.y, m.x - f.x);
+        const ang = Math.atan2(m.y - t.from.y, m.x - t.from.x);
         g.translate(f.x, f.y); g.rotate(ang);
-        g.fillStyle = 'rgba(255,240,120,0.25)';
-        g.fillRect(0, -t.width / 2, t.length, t.width);
+        const w = t.width * CELL;
+        g.fillStyle = 'rgba(255,240,120,0.22)';
+        g.fillRect(0, -w / 2, t.length * CELL, w);
         g.strokeStyle = 'rgba(255,240,120,0.8)';
-        g.strokeRect(0, -t.width / 2, t.length, t.width);
+        g.lineWidth = 0.75;
+        g.strokeRect(0, -w / 2, t.length * CELL, w);
         g.setTransform(S, 0, 0, S, 0, 0);
-        this.lineTargets(f, ang, t.sp, 'enemy').forEach((o) => this.markUnit(g, o));
+        this.lineTargets(t.from, ang, t.sp, 'enemy').forEach((o) => this.markUnit(g, o));
       } else if (t.kind === 'point' && m.inside) {
+        const p = toPx(m.x, m.y);
         g.strokeStyle = 'rgba(255,180,120,0.9)';
         g.fillStyle = 'rgba(255,180,120,0.2)';
-        g.beginPath(); g.arc(m.x, m.y, t.radius, 0, Math.PI * 2); g.fill(); g.stroke();
+        g.lineWidth = 0.75;
+        g.beginPath(); g.arc(p.x, p.y, t.radius * CELL, 0, Math.PI * 2); g.fill(); g.stroke();
         this.areaTargets(m.x, m.y, t.radius, t.side || 'enemy').forEach((o) => this.markUnit(g, o));
       } else {
         const pred = t.kind === 'enemyUnit' ? (o) => o.alive && o.side === 'enemy'
           : t.kind === 'allyUnit' ? (o) => o.alive && o.side === 'ally'
           : (o) => !o.alive && o.side === 'ally';
-        this.units.filter(pred).forEach((o) => {
-          const ok = t.range == null || Math.hypot(o.x - f.x, o.y - f.y) <= t.range + R;
-          if (ok) this.markUnit(g, o, '#fff59a');
-        });
+        this.units.filter(pred).forEach((o) => { if (this.inRange(t, o)) this.markUnit(g, o, '#fff59a'); });
         if (m.inside) {
           const h = this.unitAt(m.x, m.y, pred);
           if (h) this.markUnit(g, h, '#ffffff', true);
@@ -866,11 +862,12 @@
       g.restore();
     }
 
+    // 駒のマスを枠で示す
     markUnit(g, o, color = '#ffe060', strong) {
       g.strokeStyle = color;
-      g.lineWidth = strong ? 1.5 : 1;
-      const s = strong ? 11 : 9 + Math.sin(this.time * 10);
-      g.strokeRect(Math.round(o.x) - s + 0.5, Math.round(o.y) - s - 3.5, s * 2, s * 2);
+      g.lineWidth = strong ? 1.25 : 0.75;
+      const pad = strong ? 0 : Math.sin(this.time * 10) * 0.75;
+      g.strokeRect(o.rx * HALF + 0.5 - pad, o.ry * HALF + TOP + 0.5 - pad, CELL - 1 + pad * 2, CELL - 1 + pad * 2);
     }
 
     renderEffect(g, e) {
@@ -878,21 +875,20 @@
       g.save();
       switch (e.type) {
         case 'slash': {
-          g.translate(e.x, e.y - 3);
+          g.translate(e.x, e.y - 4);
           g.rotate(e.ang);
           g.strokeStyle = e.big ? `rgba(255,200,120,${1 - k})` : `rgba(255,255,255,${1 - k})`;
           g.lineWidth = e.big ? 2.5 : 1.5;
-          g.beginPath(); g.arc(-4, 0, e.big ? 10 : 7, -1.1 + k, 1.1 - k * 0.3); g.stroke();
+          g.beginPath(); g.arc(-4, 0, e.big ? 11 : 8, -1.1 + k, 1.1 - k * 0.3); g.stroke();
           break;
         }
         case 'cast': {
-          g.strokeStyle = e.color;
           g.globalAlpha = 1 - k;
+          g.fillStyle = e.color;
           for (let i = 0; i < 6; i++) {
             const a = i / 6 * Math.PI * 2 + k * 4;
             const r = 14 * (1 - k) + 2;
-            g.fillStyle = e.color;
-            g.fillRect(Math.round(e.x + Math.cos(a) * r), Math.round(e.y - 3 + Math.sin(a) * r), 2, 2);
+            g.fillRect(Math.round(e.x + Math.cos(a) * r), Math.round(e.y - 4 + Math.sin(a) * r), 2, 2);
           }
           break;
         }
@@ -900,19 +896,19 @@
           const p = Math.min(1, k * 1.2);
           const x = e.x + (e.tx - e.x) * p, y = e.y + (e.ty - e.y) * p;
           g.fillStyle = e.color;
-          g.beginPath(); g.arc(x, y - 3, 2.5, 0, Math.PI * 2); g.fill();
+          g.beginPath(); g.arc(x, y - 4, 2.5, 0, Math.PI * 2); g.fill();
           break;
         }
         case 'burst': {
           g.globalAlpha = 1 - k;
           g.fillStyle = e.color;
-          g.beginPath(); g.arc(e.x, e.y - 3, e.r * (0.3 + k), 0, Math.PI * 2); g.fill();
+          g.beginPath(); g.arc(e.x, e.y - 4, e.r * (0.3 + k), 0, Math.PI * 2); g.fill();
           g.fillStyle = '#fff';
-          g.beginPath(); g.arc(e.x, e.y - 3, e.r * 0.4 * (1 - k), 0, Math.PI * 2); g.fill();
+          g.beginPath(); g.arc(e.x, e.y - 4, e.r * 0.4 * (1 - k), 0, Math.PI * 2); g.fill();
           break;
         }
         case 'ring': {
-          g.globalAlpha = 0.8 * (1 - k);
+          g.globalAlpha = 0.7 * (1 - k);
           g.fillStyle = e.color;
           g.beginPath(); g.arc(e.x, e.y, e.r * Math.min(1, k * 2.5), 0, Math.PI * 2); g.fill();
           g.globalAlpha = 1 - k;
@@ -924,7 +920,7 @@
         case 'beam': {
           const grow = Math.min(1, k * 4);
           const fl = Math.random() * 0.3 + 0.7;
-          g.translate(e.x, e.y - 3);
+          g.translate(e.x, e.y - 4);
           g.rotate(e.ang);
           g.globalAlpha = (1 - k) * fl;
           g.fillStyle = e.color;
@@ -934,7 +930,7 @@
           break;
         }
         case 'aim': {
-          g.translate(e.x, e.y - 3);
+          g.translate(e.x, e.y - 4);
           g.rotate(e.ang);
           g.strokeStyle = e.color;
           g.globalAlpha = 0.8 * (1 - k * 0.5);
@@ -958,7 +954,7 @@
           g.fillStyle = '#e8e8e8';
           for (let i = 0; i < 6; i++) {
             const a = i / 6 * Math.PI * 2;
-            g.beginPath(); g.arc(e.x + Math.cos(a) * k * 10, e.y - 3 + Math.sin(a) * k * 8, 2.5 * (1 - k) + 0.5, 0, Math.PI * 2); g.fill();
+            g.beginPath(); g.arc(e.x + Math.cos(a) * k * 10, e.y - 4 + Math.sin(a) * k * 8, 2.5 * (1 - k) + 0.5, 0, Math.PI * 2); g.fill();
           }
           break;
         }
@@ -969,4 +965,5 @@
 
   MB.Battle = Battle;
   MB.Unit = Unit;
+  MB.toPx = toPx;
 })();

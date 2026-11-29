@@ -53,7 +53,7 @@
         <summary>あそびかた</summary>
         <ul>
           <li>素早さの高い順に1人ずつ行動します。行動するたびに<b>行動力</b>を消費し、なくなるとその場で待機して次のキャラへ。</li>
-          <li><b>主人公</b>だけを操作します。矢印キー（WASD）か、フィールドをクリック／タップで移動。敵にぶつかると攻撃（行動力 12）。</li>
+          <li><b>主人公</b>だけを操作します。矢印キー（WASD）か、フィールドをクリック／タップで移動。移動は半歩単位で、半歩＝行動力1（1マス＝2）。敵にぶつかると攻撃（行動力 4）。</li>
           <li>「じゅもん」は対象・範囲・方向をクリックして発動。直線の呪文は一列に並んだ敵をまとめて貫きます。</li>
           <li>仲間と敵は自動で動きます。<b>スペースキー</b>か「ポーズ」で止めて、行動中の仲間の行動力でアイテムを使えます。</li>
           <li>どちらかが全滅したらバトルエンド。</li>
@@ -66,7 +66,7 @@
       <div id="msg-window" class="win empty"><span id="msg-text"></span></div>
       <div id="battle-main">
         <div id="field-wrap">
-          <canvas id="field" width="672" height="768"></canvas>
+          <canvas id="field" width="704" height="736"></canvas>
           <div id="pause-badge" hidden>PAUSE</div>
           <div id="result" hidden>
             <div class="win result-box">

@@ -1,5 +1,5 @@
 // =============================================================
-// mBattle - AI
+// mBattle - AI（半歩グリッド版。距離はマス単位）
 //  わざと「あいまい」に動く：
 //   ・行動力をギリギリまで使い切らずにターンを終えることがある
 //   ・ヒット＆アウェイで無駄に下がる / 気まぐれにうろつく
@@ -8,14 +8,16 @@
 // =============================================================
 (function () {
   const C = MB.CONST;
-  const R = C.RADIUS;
-  const { rand, dist, clamp } = MB.util;
-  const CONTACT = R * 2;
+  const HN = C.GRID * 2;
+  const { rand, dist, cheb, clamp } = MB.util;
 
   const nearest = (u, list) => list.reduce((m, o) => (!m || dist(u, o) < dist(u, m) ? o : m), null);
   const weakest = (list) => list.reduce((m, o) => (!m || o.hpRate < m.hpRate ? o : m), null);
   const chance = (p) => Math.random() < p;
   const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
+  const usable = (u, reserve) => u.ap - reserve;
+  // 隣接するまでに必要な半歩数
+  const stepsToContact = (u, t) => Math.max(0, cheb(u, t) - 2);
 
   // 自分のターン中の狙いを決める（毎回ブレすぎないよう保持）
   function chooseTarget(b, u, preferWeak = 0.3) {
@@ -28,37 +30,29 @@
     return t;
   }
 
-  function usable(u, reserve) { return u.ap - reserve; }
-
   // 近づいて体当たり。届かなければ近づくだけ
   async function approachAndAttack(b, u, t, reserve) {
-    const gap = Math.max(0, dist(u, t) - CONTACT);
-    const need = gap * C.AP_PER_PX + C.ATTACK_AP;
-    if (u.ap >= need && u.ap >= C.ATTACK_AP) {
-      return b.moveTo(u, t.x, t.y);
-    }
-    const budget = usable(u, reserve);
-    if (budget <= 1) return 'stop';
-    // 接触しない手前まで
-    const d = dist(u, t);
-    const k = Math.max(0, (d - CONTACT - 2) / d);
-    await b.moveTo(u, u.x + (t.x - u.x) * k, u.y + (t.y - u.y) * k, { attack: false, budget });
+    const need = stepsToContact(u, t) + C.ATTACK_AP;
+    if (u.ap >= need) return b.moveTo(u, t.x, t.y);
+    const budget = Math.floor(usable(u, reserve));
+    if (budget < 1) return 'stop';
+    await b.moveTo(u, t.x, t.y, { attack: false, budget });
     return 'approached';
   }
 
-  // 相手から離れる方向へ移動
-  async function retreatFrom(b, u, t, distance, reserve, spread = 0.9) {
+  // 相手から離れる方向へ cells マスほど移動
+  async function retreatFrom(b, u, t, cells, reserve, spread = 0.9) {
     const ang = Math.atan2(u.y - t.y, u.x - t.x) + rand(-spread, spread);
-    const budget = Math.min(usable(u, reserve), distance * C.AP_PER_PX);
-    if (budget <= 1) return;
-    await b.moveTo(u, u.x + Math.cos(ang) * distance, u.y + Math.sin(ang) * distance, { attack: false, budget });
+    const budget = Math.min(Math.floor(usable(u, reserve)), Math.round(cells * 2));
+    if (budget < 1) return;
+    await b.moveTo(u, u.x + Math.cos(ang) * cells, u.y + Math.sin(ang) * cells, { attack: false, budget });
   }
 
   async function wanderStep(b, u, reserve) {
     const ang = rand(0, Math.PI * 2);
-    const d = rand(14, 34);
-    const budget = Math.min(usable(u, reserve), d * C.AP_PER_PX);
-    if (budget <= 1) return;
+    const d = rand(0.5, 2);
+    const budget = Math.min(Math.floor(usable(u, reserve)), Math.round(d * 2));
+    if (budget < 1) return;
     await b.moveTo(u, u.x + Math.cos(ang) * d, u.y + Math.sin(ang) * d, { budget });
   }
 
@@ -68,29 +62,29 @@
     return sp && u.ap - reserve >= sp.ap;
   }
 
-  // 直線呪文：移動先候補を試して、もっとも多く巻き込める位置と角度を探す
+  // 直線呪文：移動先の候補を試して、もっとも多く巻き込める位置と角度を探す
   function bestLinePlan(b, u, sp) {
     const side = b.spellSide(u, sp);
     const foes = b.units.filter((o) => o.alive && o.side === side);
     if (!foes.length) return null;
-    const budgetPx = Math.max(0, (u.ap - sp.ap) / C.AP_PER_PX);
-    const cands = [{ x: u.x, y: u.y }];
-    for (let i = 0; i < 30; i++) {
-      const a = rand(0, Math.PI * 2);
-      const r = Math.sqrt(Math.random()) * budgetPx * 0.8;
-      const p = { x: u.x + Math.cos(a) * r, y: u.y + Math.sin(a) * r };
-      if (b.isFree(p.x, p.y, u)) cands.push(p);
+    const budget = Math.max(0, Math.floor(u.ap - sp.ap));
+    const cands = [{ hx: u.hx, hy: u.hy }];
+    for (let i = 0; i < 36 && budget > 0; i++) {
+      const hx = u.hx + Math.round(rand(-budget, budget) * 0.7);
+      const hy = u.hy + Math.round(rand(-budget, budget) * 0.7);
+      if (b.isFree(hx, hy, u)) cands.push({ hx, hy });
     }
     let best = null;
     for (const c of cands) {
-      const move = Math.hypot(c.x - u.x, c.y - u.y);
+      const p = { x: (c.hx + 1) / 2, y: (c.hy + 1) / 2 };
+      const move = Math.max(Math.abs(c.hx - u.hx), Math.abs(c.hy - u.hy));
       for (const f of foes) {
-        if (Math.hypot(f.x - c.x, f.y - c.y) > sp.length) continue;
-        const ang = Math.atan2(f.y - c.y, f.x - c.x);
-        const hits = b.lineTargets(c, ang, sp, side).length;
+        if (dist(p, f) > sp.length) continue;
+        const ang = Math.atan2(f.y - p.y, f.x - p.x);
+        const hits = b.lineTargets(p, ang, sp, side).length;
         // あいまいさ：評価にゆらぎを入れる
-        const score = hits * 10 - move * 0.04 + rand(0, 3);
-        if (!best || score > best.score) best = { x: c.x, y: c.y, ang, hits, score };
+        const score = hits * 10 - move * 0.3 + rand(0, 3);
+        if (!best || score > best.score) best = { x: p.x, y: p.y, ang, hits, score };
       }
     }
     return best;
@@ -112,19 +106,18 @@
   async function measureAndFire(b, u, spellId, plan) {
     const sp = MB.SPELLS[spellId];
     const keep = sp.ap;
-    const d = Math.hypot(plan.x - u.x, plan.y - u.y);
-    if (d > 3) {
+    if (dist(u, plan) > 0.3) {
       const px = -Math.sin(plan.ang), py = Math.cos(plan.ang);
-      const off = rand(5, 12) * (chance(0.5) ? 1 : -1);
-      await b.moveTo(u, plan.x + px * off, plan.y + py * off, { attack: false, budget: Math.max(0, u.ap - keep) });
-      await b.wait(rand(120, 260));
-      await b.moveTo(u, plan.x, plan.y, { attack: false, budget: Math.max(0, u.ap - keep) });
+      const off = rand(0.5, 1) * (chance(0.5) ? 1 : -1);
+      await b.moveTo(u, plan.x + px * off, plan.y + py * off, { attack: false, budget: Math.max(0, Math.floor(u.ap - keep)) });
+      await b.wait(rand(140, 280));
+      await b.moveTo(u, plan.x, plan.y, { attack: false, budget: Math.max(0, Math.floor(u.ap - keep)) });
     }
     if (u.ap < keep || !u.alive) return false;
     const aim = bestAngleFrom(b, u, sp);
     if (!aim || aim.hits === 0) return false;
     u.face = Math.cos(aim.ang) >= 0 ? 1 : -1;
-    b.addEffect('aim', u.x, u.y, { dur: 0.5, ang: aim.ang, len: sp.length, color: sp.color });
+    b.addEffect('aim', u.px, u.py, { dur: 0.5, ang: aim.ang, len: sp.length * C.CELL, color: sp.color });
     await b.wait(380);
     return b.cast(u, spellId, { ang: aim.ang });
   }
@@ -132,15 +125,12 @@
   // 単体呪文：射程に入るまで寄ってから撃つ
   async function castSingle(b, u, spellId, t) {
     const sp = MB.SPELLS[spellId];
-    const d = dist(u, t);
-    if (d > sp.range) {
-      const want = d - sp.range + rand(3, 10);
-      const k = want / d;
-      const budget = u.ap - sp.ap;
-      if (budget <= 0) return false;
-      await b.moveTo(u, u.x + (t.x - u.x) * k, u.y + (t.y - u.y) * k, { attack: false, budget });
+    if (dist(u, t) > sp.range) {
+      const budget = Math.floor(u.ap - sp.ap);
+      if (budget < 1) return false;
+      await b.moveTo(u, t.x, t.y, { attack: false, budget, stopAt: sp.range - rand(0, 1) });
     }
-    if (!t.alive || dist(u, t) > sp.range + R || u.ap < sp.ap) return false;
+    if (!t.alive || dist(u, t) > sp.range + 0.25 || u.ap < sp.ap) return false;
     return b.cast(u, spellId, t);
   }
 
@@ -173,7 +163,7 @@
       } else {
         const t = chooseTarget(b, u, 0.5);
         if (!t) continue;
-        const reachable = dist(u, t) - sp.range <= (u.ap - sp.ap) / C.AP_PER_PX;
+        const reachable = (dist(u, t) - sp.range) * 2 <= u.ap - sp.ap;
         if (reachable) opts.push({ w: 2.5, run: () => castSingle(b, u, id, t) });
       }
     }
@@ -205,8 +195,8 @@
       vague: 0.35,
       async act(b, u, s) {
         const r = Math.random();
-        if (r < 0.28) { await wanderStep(b, u, s.reserve); return true; }  // うろうろ
-        if (r < 0.38) return false;                                         // ぼんやり待機
+        if (r < 0.25) { await wanderStep(b, u, s.reserve); return true; }  // うろうろ
+        if (r < 0.35) return false;                                         // ぼんやり待機
         return PERSONALITY.brute.act(b, u, s);
       },
     },
@@ -218,9 +208,11 @@
         if (!t) return false;
         if (u._justHit) {
           u._justHit = false;
-          // 無駄に大きく下がる
-          await retreatFrom(b, u, t, rand(22, 50), s.reserve);
-          return chance(0.6);
+          // 何度か殴ったら、無駄に大きく下がる
+          if (chance(0.55)) {
+            await retreatFrom(b, u, t, rand(1, 2.5), s.reserve);
+            return chance(0.6);
+          }
         }
         const r = await approachAndAttack(b, u, t, s.reserve);
         if (r === 'attacked') { u._justHit = true; return true; }
@@ -235,7 +227,7 @@
         if (!t) return false;
         const needle = u.spells.find((id) => MB.SPELLS[id].type === 'single' && MB.SPELLS[id].target === 'enemy');
         const d = dist(u, t);
-        if (needle && affordable(u, needle, s.reserve) && d > 40 && d <= MB.SPELLS[needle].range && chance(0.45)) {
+        if (needle && affordable(u, needle, s.reserve) && d > 2 && d <= MB.SPELLS[needle].range && chance(0.45)) {
           await b.cast(u, needle, t);
           return true;
         }
@@ -250,20 +242,20 @@
         if (!t) return false;
         if (u._justHit) {
           u._justHit = false;
-          await retreatFrom(b, u, t, rand(14, 30), s.reserve, 1.6);
+          await retreatFrom(b, u, t, rand(0.5, 1.5), s.reserve, 1.6);
           return true;
         }
         const d = dist(u, t);
-        if (d > CONTACT + 26) {
+        if (d > 2.5) {
           // ジグザグに近づく
           const ang = Math.atan2(t.y - u.y, t.x - u.x);
           const side = chance(0.5) ? 1 : -1;
-          const fwd = Math.min(d - CONTACT, rand(20, 36));
-          const off = rand(10, 22) * side;
-          const tx = u.x + Math.cos(ang) * fwd - Math.sin(ang) * off;
-          const ty = u.y + Math.sin(ang) * fwd + Math.cos(ang) * off;
-          const budget = usable(u, s.reserve);
-          if (budget <= 1) return false;
+          const fwd = Math.min(d - 1, rand(1, 2));
+          const off = rand(0.5, 1.5) * side;
+          const tx = clamp(u.x + Math.cos(ang) * fwd - Math.sin(ang) * off, 0.5, HN / 2 - 0.5);
+          const ty = clamp(u.y + Math.sin(ang) * fwd + Math.cos(ang) * off, 0.5, HN / 2 - 0.5);
+          const budget = Math.floor(usable(u, s.reserve));
+          if (budget < 1) return false;
           const r = await b.moveTo(u, tx, ty, { budget });
           if (r === 'attacked') u._justHit = true;
           return r !== 'noap' && r !== 'budget' && r !== 'abort';
@@ -281,18 +273,18 @@
         if (!foes.length) return false;
         const n = nearest(u, foes);
         // 近すぎたら距離を取る
-        if (dist(u, n) < 36 && chance(0.7) && !u._backed) {
+        if (dist(u, n) < 2 && chance(0.7) && !u._backed) {
           u._backed = true;
-          await retreatFrom(b, u, n, rand(18, 34), s.reserve + 16, 0.6);
+          await retreatFrom(b, u, n, rand(1, 2), s.reserve + 8, 0.6);
           return true;
         }
         if (await tryCasterSpells(b, u, s.reserve)) return true;
         // 呪文が撃てない：殴るか、ぼんやり
-        if (dist(u, n) < 30 && u.ap >= C.ATTACK_AP && chance(0.5)) {
+        if (dist(u, n) < 1.6 && u.ap >= C.ATTACK_AP && chance(0.5)) {
           const r = await approachAndAttack(b, u, n, s.reserve);
           return r === 'attacked' && chance(0.3);
         }
-        if (chance(0.4)) await wanderStep(b, u, s.reserve + 10);
+        if (chance(0.4)) await wanderStep(b, u, s.reserve + 4);
         return false;
       },
     },
@@ -317,9 +309,9 @@
         }
         // 攻撃呪文
         const atk = u.spells.find((id) => MB.SPELLS[id].target === 'enemy');
-        if (atk && affordable(u, atk, s.reserve + 14) && chance(0.6)) {
+        if (atk && affordable(u, atk, s.reserve + 6) && chance(0.6)) {
           const t = chooseTarget(b, u, 0.4);
-          if (t && dist(u, t) <= MB.SPELLS[atk].range + 20) {
+          if (t && dist(u, t) <= MB.SPELLS[atk].range + 1) {
             if (await castSingle(b, u, atk, t)) return true;
           }
         }
@@ -332,9 +324,9 @@
           const fx = foes.reduce((a, m) => a + m.x, 0) / foes.length;
           const fy = foes.reduce((a, m) => a + m.y, 0) / foes.length;
           const ang = Math.atan2(cy - fy, cx - fx);
-          const tx = cx + Math.cos(ang) * 22, ty = cy + Math.sin(ang) * 22;
-          const budget = Math.min(usable(u, s.reserve + 16), 30 * C.AP_PER_PX);
-          if (budget > 1 && Math.hypot(tx - u.x, ty - u.y) > 10) {
+          const tx = cx + Math.cos(ang) * 1.5, ty = cy + Math.sin(ang) * 1.5;
+          const budget = Math.min(Math.floor(usable(u, s.reserve + 8)), 4);
+          if (budget >= 1 && Math.hypot(tx - u.x, ty - u.y) > 0.8) {
             await b.moveTo(u, tx, ty, { attack: false, budget });
           }
         }
@@ -348,16 +340,16 @@
       const P = PERSONALITY[u.ai] || PERSONALITY.brute;
       // あいまいさ：使い切らずに残す行動力
       const scale = u.side === 'enemy' ? 1.6 : 1;
-      const reserve = chance(0.55) ? u.maxAp * rand(0, P.vague * scale) : 0;
+      const reserve = chance(0.55) ? Math.round(u.maxAp * rand(0, P.vague * scale)) : 0;
       u._justHit = false;
       u._backed = false;
       u._target = null;
       await b.wait(rand(180, 380));   // 考えている間
       let guard = 0;
-      while (u.alive && !b.over && u.ap > Math.max(reserve, 1) && guard++ < 10) {
+      while (u.alive && !b.over && u.ap > Math.max(reserve, 0.5) && guard++ < 14) {
         const cont = await P.act(b, u, { reserve, step: guard });
         if (!cont) break;
-        await b.wait(rand(60, 200));
+        await b.wait(rand(60, 180));
       }
       await b.wait(150);
     },
