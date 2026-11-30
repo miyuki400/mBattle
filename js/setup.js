@@ -7,7 +7,7 @@
 // =============================================================
 (function () {
   const $ = (s) => document.querySelector(s);
-  const STORE_KEY = 'mbattle.setup.v4';
+  const STORE_KEY = 'mbattle.setup.v5';
   const STATS = [['hp', 'HP'], ['ap', '行動力'], ['str', '力'], ['def', '防御'], ['spd', '素早さ']];
   const STAGE_SHORT = MB.STAGES.map((s) => s.short);
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -64,7 +64,7 @@
 
   function skillText(d) {
     const list = d.spells.map((id) => MB.SPELLS[id].name);
-    if (d.isHero) list.unshift(`切り札：${MB.SPECIALS.roar.name}・${MB.SPECIALS.dragonLife.name}（代償あり）`, 'オート');
+    if (d.isHero) list.unshift(`${MB.SPECIALS.dragonLife.name}（全員回復・蘇生。HP80%の代償）`, `${MB.SPECIALS.scaleShield.name}（まわりの仲間を守る）`, 'オート');
     if (d.bow) list.unshift('弓（直線上の敵を射る。ときどき2連射）');
     if (d.crit) list.push(`会心率 ${Math.round(d.crit * 100)}%`);
     (d.heavy || []).forEach((h) => list.push(`${h.name}（${h.knock === 'wall' ? '壁まで' : '1マス'}吹き飛ばし）`));

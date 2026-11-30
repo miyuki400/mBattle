@@ -477,6 +477,8 @@
           if (this.over) break;
           if (!u.alive) continue;
           this.current = u;
+          // 鱗盾の効果は、かけた本人の次の番まで
+          this.units.forEach((m) => { if (m.guardedBy === u) m.guardedBy = null; });
           if (u.isHero) await this.playerTurn(u);
           else await MB.AI.takeTurn(this, u);
           this.current = null;
@@ -734,7 +736,7 @@
 
     // 行動の開始：頭上にテキスト＋ログに1行（ダメージはあとから足される）
     announce(u, text, logText) {
-      this.caption(u, text, u.side);
+      if (text) this.caption(u, text, u.side);
       this.logEntry = { text: logText || text, side: u.side, dmg: [], heal: [], miss: 0 };
       this.log.push(this.logEntry);
       if (this.log.length > 40) this.log.shift();
@@ -746,6 +748,13 @@
       if (kind === 'miss') this.logEntry.miss++;
       else this.logEntry[kind].push(v);
       this.logVer++;
+    }
+
+    // 通常攻撃のときにときどき出る掛け声（味方だけ）
+    attackShout(u) {
+      const q = u.side === 'ally' && u.quotes && u.quotes.attack;
+      if (!q || !q.length || Math.random() >= MB.ATTACK_QUOTE_CHANCE) return null;
+      return `${u.name}「${q[Math.floor(Math.random() * q.length)]}」`;
     }
 
     // 呪文のときにときどき出るセリフ（味方だけ）
@@ -770,6 +779,7 @@
         for (const h of a.heavy) { if (Math.random() < h.chance) { heavy = h; break; } }
       }
       const crit = !heavy && partial >= 1 && Math.random() < a.crit;
+      // 表示は「攻撃者「技名」」に統一。通常攻撃は何も出さない（味方はときどき掛け声）
       const base = `${a.name}が${t.name}に${a.verb}`;
       if (heavy) {
         this.announce(a, `${a.name}「${heavy.name}」`);
@@ -777,9 +787,9 @@
         await this.wait(300);  // ため
       } else if (crit) {
         await this.critCutin(a, 'attack');
-        this.announce(a, `会心の一撃！`, `${base}（会心）`);
+        this.announce(a, null, `${base}（会心）`);
       } else {
-        this.announce(a, partial < 1 ? `${base}（浅い）` : base);
+        this.announce(a, this.attackShout(a), base);
       }
       const lunge = heavy || crit ? 7 : 4;
       const l = Math.hypot(sx, sy) || 1;
@@ -835,6 +845,11 @@
     damage(t, amount, o = {}) {
       if (!t.alive) return;
       if (t.barT <= 0) t.ghostHp = t.hp;
+      // 鱗盾：守られている味方は、敵の攻撃を減らす
+      if (t.guardedBy && t.guardedBy.alive && o.src && o.src.side === 'enemy') {
+        amount = Math.max(1, Math.round(amount * (1 - MB.SPECIALS.scaleShield.cut)));
+        this.addEffect('guard', t.px, t.py, { dur: 0.45 });
+      }
       // 味方が敵や障害物に与えたダメージはスコアへ（等倍）
       if (o.src && o.src.side === 'ally' && (t.side === 'enemy' || t.isObj)) this.addScore(Math.min(amount, t.hp), t);
       t.hp = Math.max(0, t.hp - amount);
@@ -850,7 +865,6 @@
         t.ap = 0;
         if (this.party.includes(t)) this.reviveHint(t);
         this.addEffect('poof', t.px, t.py, { dur: 0.6 });
-        if (t.isObj) this.popup(t, 'こわれた', '#e8e8e8', false, true);
         this.checkEnd();
       }
     }
@@ -1069,7 +1083,7 @@
       const fire = async (text) => {
         const crit = Math.random() < u.crit;
         if (crit) await this.critCutin(u, 'attack');
-        this.announce(u, crit ? '会心の一撃！' : text, crit ? `${text}（会心）` : text);
+        this.announce(u, crit ? null : this.attackShout(u), crit ? `${text}（会心）` : text);
         this.addEffect('aim', u.px, u.py, { dur: 0.3, ang: Math.atan2(t.py - u.py, t.px - u.px), len: Math.hypot(t.px - u.px, t.py - u.py), color: '#fff0a0' });
         await this.wait(250);
         this.addEffect('arrow', u.px, u.py, { dur: 0.22, tx: t.px, ty: t.py });
@@ -1119,6 +1133,42 @@
       this.addScore(MB.SCORE.special, u);
       if (id === 'roar') return this.roar(u);
       if (id === 'dragonLife') return this.dragonLife(u);
+      if (id === 'scaleShield') return this.scaleShield(u);
+    }
+
+    // 仲間からのお礼（何人かがずらして話す）
+    thank(list, mood, max = 2) {
+      const who = list.filter((m) => m.alive && m.quotes && m.quotes[mood] && m.quotes[mood].length)
+        .sort(() => Math.random() - 0.5).slice(0, max);
+      who.forEach((m, i) => {
+        const q = m.quotes[mood];
+        setTimeout(() => {
+          if (m.alive && !this.over) this.caption(m, `${m.name}「${q[Math.floor(Math.random() * q.length)]}」`, 'ally', 2.2);
+        }, 500 + i * 700);
+      });
+    }
+
+    // 鱗盾の範囲：左右と後ろ（味方なら下側）range マス以内。前は守れない
+    inGuardArea(u, m) {
+      const r = MB.SPECIALS.scaleShield.range;
+      const back = u.side === 'ally' ? m.y - u.y : u.y - m.y;
+      return Math.abs(m.x - u.x) <= r + 0.01 && back >= -0.01 && back <= r + 0.01;
+    }
+
+    // 鱗盾：行動力をすべて使い、まわりの仲間（自分も）を次の自分の番まで守る
+    async scaleShield(u) {
+      const sp = MB.SPECIALS.scaleShield;
+      this.announce(u, `${u.name}「${sp.name}」`);
+      u.ap = 0;
+      this.addEffect('guardArea', u.x, u.y, { dur: 1.0, r: sp.range });
+      await this.wait(300);
+      const mates = this.units.filter((m) => m.alive && !m.isObj && m.side === u.side && this.inGuardArea(u, m));
+      mates.forEach((m) => {
+        m.guardedBy = u;
+        this.addEffect('guard', m.px, m.py, { dur: 0.7 });
+      });
+      this.thank(mates.filter((m) => m !== u), 'guard', 1);
+      await this.wait(700);
     }
 
     // 倒れた味方を復活させる
@@ -1168,6 +1218,7 @@
         this.addEffect('pillar', m.px, m.py, { dur: 1.0 });
         this.heal(m, m.maxHp);
       });
+      this.thank(mates, 'thanks', 2);
       await this.wait(600);
       await this.payPrice(u, sp.hpCost);
     }
@@ -1199,7 +1250,7 @@
       u.ap = Math.max(0, u.ap - C.ITEM_AP);
       this.items[itemId]--;
       this.addScore(MB.SCORE.item, u);
-      this.announce(u, `${u.name}は${it.name}を使った`);
+      this.announce(u, `${u.name}「${it.name}」`);
       if (it.heal) this.heal(target, it.heal);
       if (it.revive) this.revive(target, it.revive);
       if (it.damage) {
@@ -1381,21 +1432,32 @@
       }
       g.restore();
       if (!u.alive) return;
-      // 行動中カーソル＋残り行動力
+      // 鱗盾で守られている印（足元の青い光）
+      if (u.guardedBy && u.guardedBy.alive) {
+        g.globalAlpha = 0.45 + 0.25 * Math.sin(this.time * 5);
+        g.strokeStyle = '#80c8ff';
+        g.lineWidth = 1;
+        g.beginPath(); g.ellipse(cx, bottom - 2, u.s * 3.5, 2.2, 0, 0, Math.PI * 2); g.stroke();
+        g.globalAlpha = 1;
+      }
+      // 行動中：頭の上に名前と行動力ゲージ
       if (u === this.current) {
-        const cy = bottom - h - 4 + Math.round(Math.sin(this.time * 8) * 1.5);
-        g.fillStyle = u.side === 'ally' ? '#ffffff' : '#ff8080';
-        g.beginPath(); g.moveTo(cx - 3, cy); g.lineTo(cx + 3, cy); g.lineTo(cx, cy + 4); g.closePath(); g.fill();
-        g.strokeStyle = '#000'; g.lineWidth = 0.5; g.stroke();
-        g.font = '9px "DotGothic16", monospace';
+        const y = bottom - h - 4;
+        g.font = '6px "DotGothic16", monospace';
         g.textAlign = 'center';
         g.textBaseline = 'alphabetic';
         g.lineJoin = 'round';
-        g.lineWidth = 2.5; g.strokeStyle = '#000';
-        const s = String(Math.floor(u.ap));
-        g.strokeText(s, cx, cy - 2);
-        g.fillStyle = '#9fe0ff';
-        g.fillText(s, cx, cy - 2);
+        g.lineWidth = 2; g.strokeStyle = '#000';
+        g.strokeText(u.name, cx, y);
+        g.fillStyle = u.side === 'ally' ? '#ffffff' : '#ffb0b0';
+        g.fillText(u.name, cx, y);
+        const w = 18, rate = Math.max(0, Math.min(1, u.ap / u.maxAp));
+        g.fillStyle = '#000';
+        g.fillRect(cx - w / 2 - 0.5, y + 1.5, w + 1, 3);
+        g.fillStyle = '#3a4a80';
+        g.fillRect(cx - w / 2, y + 2, w, 2);
+        g.fillStyle = u.side === 'ally' ? '#6fd0ff' : '#ff9090';
+        g.fillRect(cx - w / 2, y + 2, w * rate, 2);
       }
     }
 
@@ -1475,7 +1537,7 @@
         const w = Math.ceil(g.measureText(c.text).width) + 6;
         const x = clamp(u.px, w / 2 + 1, FW - w / 2 - 1);
         // 頭の上（行動中は行動力の数字のさらに上）。上端の敵は足元側に出す
-        let y = head - 6 - (u === this.current ? 14 : 0);
+        let y = head - 6 - (u === this.current ? 9 : 0);
         if (y < 6) y = Math.round((u.ry + u.s) * HALF + TOP) + 6;
         g.globalAlpha = alpha;
         g.fillStyle = c.tone === 'enemy' ? 'rgba(110,10,24,0.88)' : c.tone === 'warn' ? 'rgba(80,60,0,0.9)' : 'rgba(12,30,110,0.88)';
@@ -1685,6 +1747,31 @@
             g.lineWidth = 2;
             g.beginPath(); g.arc(e.x, e.y - 4, kk * 220, 0, Math.PI * 2); g.stroke();
           }
+          break;
+        }
+        case 'guard': {
+          // 鱗の盾がきらっと光る
+          g.globalAlpha = 1 - k;
+          g.strokeStyle = '#a0d8ff';
+          g.fillStyle = 'rgba(120,190,255,0.35)';
+          g.lineWidth = 1;
+          const r = 6 + k * 3;
+          g.beginPath();
+          g.moveTo(e.x, e.y - 4 - r); g.lineTo(e.x + r, e.y - 4 - r * 0.4); g.lineTo(e.x + r * 0.7, e.y - 4 + r * 0.6);
+          g.lineTo(e.x, e.y - 4 + r); g.lineTo(e.x - r * 0.7, e.y - 4 + r * 0.6); g.lineTo(e.x - r, e.y - 4 - r * 0.4); g.closePath();
+          g.fill(); g.stroke();
+          break;
+        }
+        case 'guardArea': {
+          // 守る範囲（左右と後ろ）を一瞬示す。e.x, e.y はマス単位の中心
+          const p0 = toPx(e.x - e.r - 0.5, e.y - 0.5), p1 = toPx(e.x + e.r + 0.5, e.y + e.r + 0.5);
+          g.globalAlpha = 0.5 * (1 - k);
+          g.fillStyle = '#5aa8ff';
+          g.fillRect(p0.x, p0.y, p1.x - p0.x, p1.y - p0.y);
+          g.globalAlpha = 1 - k;
+          g.strokeStyle = '#d0ecff';
+          g.lineWidth = 1;
+          g.strokeRect(p0.x + 0.5, p0.y + 0.5, p1.x - p0.x - 1, p1.y - p0.y - 1);
           break;
         }
         case 'bubble': {

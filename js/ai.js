@@ -331,9 +331,13 @@
         const foes = b.opponentsOf(u);
         if (!foes.length) return false;
         if (affordable(u, 'brightRay')) {
-          const plan = bestLinePlan(b, u, MB.SPELLS.brightRay);
+          // 細いレーザー（強い）と太いレーザー（広い）を比べて、多く巻き込める方
+          const thin = bestLinePlan(b, u, MB.SPELLS.brightRay);
+          const wide = affordable(u, 'brightRayWide') ? bestLinePlan(b, u, MB.SPELLS.brightRayWide) : null;
+          let id = 'brightRay', plan = thin;
+          if (wide && (!thin || wide.hits > thin.hits || (wide.hits === thin.hits && wide.hits >= 3 && chance(0.4)))) { id = 'brightRayWide'; plan = wide; }
           if (plan && (plan.hits >= 2 || (plan.hits >= 1 && chance(0.85)))) {
-            if (await measureAndFire(b, u, 'brightRay', plan)) return true;
+            if (await measureAndFire(b, u, id, plan)) return true;
           }
         }
         if (affordable(u, 'sylph') && summonsOf(b, u, 'sylph') < MB.SPELLS.sylph.max && foes.length >= 3 && chance(0.3) && !u._summoned) {
@@ -424,26 +428,27 @@
     },
 
     // アイシャ：前に出て斬る。体力が低いと回復、ときどきシールド
+    // アイシャ：前に出て斬る（ときどき強打）。回復は少し下がってから。大きく減っていればフルヒール
     paladin: {
       vague: 0.1,
       async act(b, u, s) {
-        if (affordable(u, 'heal') && !u._healed) {
-          if (u.hpRate < 0.4 && chance(0.85)) { u._healed = true; await b.cast(u, 'heal', u); return true; }
-          const hurt = b.matesOf(u).filter((m) => m !== u && m.hpRate < 0.35).sort((a, c) => a.hpRate - c.hpRate);
-          if (hurt.length && chance(0.6)) { u._healed = true; if (await castSingle(b, u, 'heal', hurt[0])) return true; }
-        }
-        const foes = b.opponentsOf(u);
-        if (!foes.length) return false;
-        const n = nearest(u, foes);
-        if (u.hpRate < 0.5 && gap(u, n) === 0 && affordable(u, 'shield') && chance(0.25) && !u._walled) {
-          u._walled = true;
-          await b.cast(u, 'shield');
-          return true;
-        }
-        const t = chooseTarget(b, u, 0.3);
-        if (t && affordable(u, 'flare', s.reserve) && dist(u, t) >= 2 && dist(u, t) <= MB.SPELLS.flare.range && chance(0.3)) {
-          await b.cast(u, 'flare', t);
-          return true;
+        const pickHeal = (t) => (t.hpRate < 0.4 && affordable(u, 'fullHeal') ? 'fullHeal' : 'heal');
+        if (affordable(u, 'heal') && (u._healCount || 0) < 2) {
+          let t = null;
+          if (u.hpRate < 0.4 && chance(0.85)) t = u;
+          else {
+            const hurt = b.matesOf(u).filter((m) => m !== u && m.hpRate < 0.4).sort((a, c) => a.hpRate - c.hpRate);
+            if (hurt.length && chance(0.7)) t = hurt[0];
+          }
+          if (t) {
+            u._healCount = (u._healCount || 0) + 1;
+            const id = pickHeal(t);
+            // 敵と接していれば、ひと下がりしてから回復
+            const foes = b.opponentsOf(u);
+            const n = foes.length ? nearest(u, foes) : null;
+            if (n && gap(u, n) <= 1) await retreatFrom(b, u, n, 1, MB.SPELLS[id].ap, 0.5);
+            if (t === u ? await b.cast(u, id, u) : await castSingle(b, u, id, t)) return true;
+          }
         }
         return PERSONALITY.brute.act(b, u, s);
       },

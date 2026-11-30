@@ -161,14 +161,16 @@
       } else if (state === 'hero') {
         const u = b.player.u;
         const pinch = b.isPinch();
-        const sp = (id) => `<button data-act="special" data-arg="${id}" class="special ${pinch ? 'pinch' : ''}" ${u.ap < 1 ? 'disabled' : ''}>${MB.SPECIALS[id].name}</button>`;
-        html = sp('roar') + sp('dragonLife') +
+        // 鱗盾は行動力が少なくて攻撃しにくい時におすすめ（光る）
+        const lowAp = u.ap < C.ATTACK_AP * 1.5;
+        const sp = (id, glow) => `<button data-act="special" data-arg="${id}" class="special ${glow ? 'pinch' : ''}" title="${MB.SPECIALS[id].desc}" ${u.ap < 1 ? 'disabled' : ''}>${MB.SPECIALS[id].name}</button>`;
+        html = sp('dragonLife', pinch) + sp('scaleShield', lowAp) +
           btn('auto', 'オート') +
           btn('item', 'どうぐ', { disabled: !b.canUseItem() }) +
           btn('wait', 'たいき') +
-          (pinch ? '<p class="hint pinch-text">ピンチ！ 切り札を使うなら今だ</p>' : '') +
-          `<p class="hint">矢印キー / クリックで移動（半歩＝行動力1）。ぶつかると攻撃（行動力${C.ATTACK_AP}。足りなければ弱い攻撃）。木や岩も壊せる</p>` +
-          `<p class="hint">${MB.SPECIALS.roar.name}：${MB.SPECIALS.roar.desc}／${MB.SPECIALS.dragonLife.name}：${MB.SPECIALS.dragonLife.desc}。どちらも残りの行動力とHP30%を失う（HPは1で止まる）。オートでは使わない</p>`;
+          (pinch ? '<p class="hint pinch-text">ピンチ！ 竜命で全員回復</p>' : '') +
+          (lowAp && u.ap >= 1 ? '<p class="hint pinch-text">鱗盾で仲間を守ろう</p>' : '') +
+          `<p class="hint">移動：矢印キー／クリック　攻撃：ぶつかる</p>`;
       } else if (state === 'busy') {
         html = '<p class="hint">…</p>';
       } else if (state === 'paused') {

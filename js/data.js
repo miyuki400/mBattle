@@ -31,7 +31,9 @@ MB.CONST = {
 MB.SPELLS = {
   heal:      { name: 'ヒール',           type: 'single', target: 'ally',  range: 5, heal: 32, ap: 6,  color: '#7dffa0', mood: 'heal' },
   fullHeal:  { name: 'フルヒール',       type: 'single', target: 'ally',  range: 5, heal: 9999, full: true, ap: 10, color: '#b0ffd0', mood: 'heal' },
-  brightRay: { name: 'ブライトレイ',     type: 'line',   target: 'enemy', length: 8, width: 1, power: 1.0, ap: 10, color: '#fff27a', mood: 'attack' },
+  // ブライトレイは2種類（同じ名前）：細くて強い / 太くて範囲が広い
+  brightRay: { name: 'ブライトレイ',     type: 'line',   target: 'enemy', length: 8, width: 1, power: 1.5, ap: 10, color: '#fff27a', mood: 'attack' },
+  brightRayWide: { name: 'ブライトレイ', type: 'line',   target: 'enemy', length: 8, width: 2, power: 0.8, ap: 10, color: '#fff8b0', mood: 'attack' },
   sylph:     { name: '精霊召喚',         type: 'summon', target: 'ally',  unit: 'sylph', count: 1, max: 1, ap: 14, color: '#a0f0ff', mood: 'support' },
   shield:    { name: 'シールド',         type: 'wall',   target: 'ally',  ap: 6,  color: '#c8c8d8', mood: 'support' },
   flare:     { name: 'フレア',           type: 'single', target: 'enemy', range: 4, power: 1.0, ap: 8,  color: '#ff7a30', mood: 'attack' },
@@ -52,11 +54,16 @@ MB.ENEMY_BOW = { name: '弓', range: 6, ap: 5, power: 0.8, double: 0.12 };
 
 // 主人公の特別コマンド（手動のみの切り札。HPは1で止まる）
 MB.SPECIALS = {
-  roar:     { name: '咆哮', desc: '敵全体を2マス後方へ吹き飛ばす', push: 4, hpCost: 0.3 },
-  dragonLife: { name: '竜命', desc: '他の仲間のHPを全回復し、倒れた仲間も復活させる', hpCost: 0.3 },
+  roar:     { name: '咆哮', desc: '敵全体を2マス後方へ吹き飛ばす', push: 4, hpCost: 0.3 },   // いまは使わない
+  dragonLife: { name: '竜命', desc: '他の仲間のHPを全回復し、倒れた仲間も復活させる', hpCost: 0.8 },
+  // 鱗盾：行動力をすべて使い、左右と後ろ range マス以内の仲間（自分も）が受ける敵の攻撃を cut 減らす（次の自分の番まで）
+  scaleShield: { name: '鱗盾', desc: '左右と後ろ3マスの仲間が受ける攻撃を20%減らす', range: 3, cut: 0.2 },
 };
 // ボスの「雄叫び」：HPが半分を切った最初の行動で1回だけ。味方全体を2マス後方へ
 MB.BOSS_ROAR = { name: '雄叫び', push: 4 };
+
+// 通常攻撃のときに、ときどき出るセリフ（味方だけ）
+MB.ATTACK_QUOTE_CHANCE = 0.15;
 
 MB.AI_LABELS = {
   player: '操作', brute: '突撃', hitAndRun: 'ヒット＆アウェイ', wanderer: '気まぐれ', erratic: '飛びまわる', hopper: 'ころころ毒',
@@ -69,14 +76,19 @@ MB.AI_LABELS = {
 //  crit  … 会心の一撃の確率（味方だけ。レインが最も高く、次にジル）
 //  quotes… 呪文や特技のときにときどき出るセリフ
 MB.PARTY = [
-  { id: 'rain',  name: 'レイン',   job: '主人公',       hp: 150, ap: 28, str: 28, def: 16, spd: 14, spells: [],                          ai: 'player',  sprite: 'rain',  verb: '切りつけた', isHero: true,
+  { id: 'rain',  name: 'レイン',   job: '主人公',       hp: 150, ap: 32, str: 28, def: 16, spd: 14, spells: [],                          ai: 'player',  sprite: 'rain',  verb: '切りつけた', isHero: true,
     crit: 0.15, quotes: { attack: ['うりゃー！', 'くらえっ！', 'これで終わりだ！'], special: ['うおおおおっ！', 'まだだ…まだ終わらない！'], revive: ['いのちのはねがまだある！'] } },
-  { id: 'mia',   name: 'ミア',     job: '攻撃呪文の達人', hp: 85,  ap: 24, str: 11, def: 8,  spd: 13, spells: ['brightRay', 'sylph', 'shield'], ai: 'sage',    sprite: 'mia',   verb: '杖で叩いた',
-    crit: 0.03, quotes: { attack: ['うちぬけー！', 'いっけー！', 'まとめて吹き飛べ！'], support: ['おねがい、力を貸して！', 'ここは通さないよ！'], revive: ['いのちのはねがあるよ！'] } },
-  { id: 'aisha', name: 'アイシャ', job: '剣と回復',     hp: 110, ap: 24, str: 21, def: 13, spd: 15, spells: ['flare', 'heal', 'shield'],   ai: 'paladin', sprite: 'aisha', verb: '斬りかかった',
-    crit: 0.05, quotes: { attack: ['えいっ！', '燃えちゃえ！'], heal: ['だいじょうぶかな', 'いま治すね'], support: ['ここで食い止める！'], revive: ['いのちのはねを使って！'] } },
+    // （thanks / guard は仲間からレインへのお礼）
+  { id: 'mia',   name: 'ミア',     job: '攻撃呪文の達人', hp: 85,  ap: 24, str: 11, def: 8,  spd: 13, spells: ['brightRay', 'brightRayWide', 'sylph', 'shield'], ai: 'sage',    sprite: 'mia',   verb: '杖で叩いた',
+    crit: 0.03, quotes: { attack: ['うちぬけー！', 'いっけー！', 'まとめて吹き飛べ！'], support: ['おねがい、力を貸して！', 'ここは通さないよ！'], revive: ['いのちのはねがあるよ！'],
+      thanks: ['死ぬところだったわ', 'レイン、ありがとう！'], guard: ['ありがとう', '助かる！'] } },
+  { id: 'aisha', name: 'アイシャ', job: '剣と回復',     hp: 110, ap: 30, str: 22, def: 13, spd: 15, spells: ['heal', 'fullHeal'],          ai: 'paladin', sprite: 'aisha', verb: '斬りかかった',
+    heavy: [{ name: '強打', chance: 0.2, power: 1.4, knock: 2 }],
+    crit: 0.05, quotes: { attack: ['えいっ！', 'たあっ！'], heal: ['だいじょうぶかな', 'いま治すね'], revive: ['いのちのはねを使って！'],
+      thanks: ['危なかった…！', '助かったよ、レイン'], guard: ['もっと守って！', 'ありがとう'] } },
   { id: 'jill',  name: 'ジル',     job: '弓と回復',     hp: 95,  ap: 32, str: 19, def: 10, spd: 18, spells: ['heal', 'fullHeal'],          ai: 'archer',  sprite: 'jill',  verb: '短剣で突いた', bow: 'ally',
-    crit: 0.1, quotes: { attack: ['これでどう？', 'ねらい撃ち！'], heal: ['がんばって！', 'もう少しよ！', 'まかせて！'], revive: ['いのちのはねで蘇生しましょ！'] } },
+    crit: 0.1, quotes: { attack: ['これでどう？', 'ねらい撃ち！'], heal: ['がんばって！', 'もう少しよ！', 'まかせて！'], revive: ['いのちのはねで蘇生しましょ！'],
+      thanks: ['死ぬところだったわ', 'さすがね'], guard: ['助かる', 'ありがとう、レイン'] } },
 ];
 
 // 敵（counts = [フェーズ１, フェーズ２, フェーズ３] の出現数）
