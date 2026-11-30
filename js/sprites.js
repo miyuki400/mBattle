@@ -595,6 +595,7 @@
           if (mode === 'flash') col = '#ffffff';
           else if (mode === 'gray') col = tint(col, 'gray');
           else if (mode === 'red') col = tint(col, 'red');
+          else if (mode === 'stone') col = tint(col, 'stone');
         }
         ctx.fillStyle = col;
         ctx.fillRect(x, y, 1, 1);
@@ -608,6 +609,11 @@
     if (n.length === 3) n = n.split('').map((c) => c + c).join('');
     const v = parseInt(n, 16);
     const r = (v >> 16) & 255, g = (v >> 8) & 255, b = v & 255;
+    if (kind === 'stone') {
+      // 石化：明るさだけ残して灰色の石の色に
+      const l = Math.round((r * 0.3 + g * 0.59 + b * 0.11) * 0.55 + 70);
+      return `rgb(${l},${l - 4},${l - 14})`;
+    }
     if (kind === 'red') {
       return `rgb(${Math.min(255, Math.round(r * 0.5 + 150))},${Math.round(g * 0.3)},${Math.round(b * 0.3)})`;
     }

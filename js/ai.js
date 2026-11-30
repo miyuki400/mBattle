@@ -191,7 +191,8 @@
 
   // ドクリーンレイ：行ける位置のうち、自分の行と上下1行に毒マスがいちばん多い所
   function cleanPlan(b, u) {
-    if (!affordable(u, 'cleanRay') || !b.poison.size) return null;
+    const stoned = b.matesOf(u).filter((m) => m.stone > 0);
+    if (!affordable(u, 'cleanRay') || (!b.poison.size && !stoned.length)) return null;
     const sp = MB.SPELLS.cleanRay;
     const rows = new Map();
     for (const key of b.poison.keys()) { const y = Number(key.split(',')[1]); rows.set(y, (rows.get(y) || 0) + 1); }
@@ -200,6 +201,8 @@
       const cy = Math.floor(center(n.hx, n.hy, u.s).y);
       let cnt = 0;
       for (let y = cy - sp.rows; y <= cy + sp.rows; y++) cnt += rows.get(y) || 0;
+      // 石になった仲間を戻せる行は、毒マス4つぶんの価値
+      cnt += stoned.filter((m) => Math.abs(Math.floor(m.y) - cy) <= sp.rows).length * 4;
       const score = cnt * 3 - n.d * 0.3;
       if (!best || score > best.score) best = { hx: n.hx, hy: n.hy, cnt, score };
     }
@@ -431,17 +434,25 @@
         const foes = b.opponentsOf(u);
         if (!foes.length) return false;
         const n = nearest(u, foes);
-        const wall = u.spells.find((id) => MB.SPELLS[id].type === 'wall');
-        const mine = b.units.filter((o) => o.alive && o.isObj && o.maker === u).length;
-        if (wall && affordable(u, wall) && mine < 4 && (u._wallCount || 0) < 2) {
-          // 相手にいちばん近い仲間をかばう
-          const mates = b.matesOf(u);
-          const front = mates.reduce((m, o) => (!m || dist(o, n) < dist(m, n) ? o : m), null) || u;
-          if (dist(front, n) < 7 && chance(0.85)) {
-            u._wallCount = (u._wallCount || 0) + 1;
-            await b.cast(u, wall, front);
+        // たまに石化の呪い（低めの確率）
+        if (affordable(u, 'petrify') && !u._cursed && chance(0.22)) {
+          const cand = foes.filter((f) => !f.stone && dist(u, f) <= MB.SPELLS.petrify.range);
+          if (cand.length) {
+            u._cursed = true;
+            await b.cast(u, 'petrify', pick(cand));
             return true;
           }
+        }
+        // 石をぽんぽん投げる：仲間の前に盾として、または相手の目の前に通せんぼとして
+        const wall = u.spells.find((id) => MB.SPELLS[id].type === 'wall');
+        const mine = b.units.filter((o) => o.alive && o.isObj && o.maker === u).length;
+        if (wall && affordable(u, wall) && mine < 7 && (u._wallCount || 0) < 4 && chance(0.9)) {
+          const mates = b.matesOf(u);
+          const front = mates.reduce((m, o) => (!m || dist(o, n) < dist(m, n) ? o : m), null) || u;
+          const anchor = chance(0.5) ? front : pick(foes.filter((f) => dist(u, f) <= 7)) || front;
+          u._wallCount = (u._wallCount || 0) + 1;
+          await b.cast(u, wall, anchor);
+          return true;
         }
         if (dist(u, n) < 2 && !u._backed) {
           u._backed = true;
@@ -478,6 +489,27 @@
             const n = foes.length ? nearest(u, foes) : null;
             if (n && gap(u, n) <= 1) await retreatFrom(b, u, n, 1, MB.SPELLS[id].ap, 0.5);
             if (t === u ? await b.cast(u, id, u) : await castSingle(b, u, id, t)) return true;
+          }
+        }
+        // ロッククラッシャー
+        if (affordable(u, 'rockCrash') && !u._crashed) {
+          const foes = b.opponentsOf(u);
+          const n = foes.length ? nearest(u, foes) : null;
+          const back = u.side === 'ally' ? 1 : -1;
+          let best = null;
+          for (const [dx, dy] of MB.util.DIRS) {
+            const pl = b.crashPath(u, [dx, dy]);
+            if (pl.path.length < 2) continue;
+            const objs = pl.hits.filter((o) => o.isObj).length, ens = pl.hits.length - objs;
+            let score = objs * 2 + ens * 1.5 + pl.cells.length * 0.5;
+            // ピンチで敵に囲まれていたら、味方の陣地（後ろ）へ一気に戻る
+            if (n && u.hpRate < 0.35 && gap(u, n) <= 1 && dy === back) score += 5;
+            if (!best || score > best.score) best = { dir: [dx, dy], score };
+          }
+          if (best && best.score >= 3 && chance(0.8)) {
+            u._crashed = true;
+            await b.cast(u, 'rockCrash', { dir: best.dir });
+            return true;
           }
         }
         return PERSONALITY.brute.act(b, u, s);
@@ -625,7 +657,7 @@
       const reserve = chance(0.55) ? Math.round(u.maxAp * rand(0, P.vague * scale)) : 0;
       u._justHit = false; u._backed = false; u._target = null;
       u._healed = false; u._walled = false;
-      u._quaked = false; u._rayed = false; u._summoned = false; u._healCount = 0; u._wallCount = 0; u._cleaned = false;
+      u._quaked = false; u._rayed = false; u._summoned = false; u._healCount = 0; u._wallCount = 0; u._cleaned = false; u._cursed = false; u._crashed = false;
       await b.wait(rand(180, 380));   // 考えている間
       let guard = 0;
       while (u.alive && !b.over && u.ap > Math.max(reserve, 0.5) && guard++ < 14) {

@@ -43,7 +43,11 @@ MB.SPELLS = {
   darkFire:  { name: 'ダークフレイム',   type: 'single', target: 'enemy', range: 5, power: 0.85, ap: 8, color: '#c050ff' },
   darkRay:   { name: 'ダークレイ',       type: 'line',   target: 'enemy', length: 8, width: 1, power: 0.75, ap: 12, color: '#d060ff' },
   darkHeal:  { name: 'ダークヒール',     type: 'single', target: 'ally',  range: 5, heal: 26, ap: 6, color: '#a0ffb0' },
-  stoneWall: { name: 'ストーンウォール', type: 'wall',   target: 'ally',  ap: 6, color: '#c8b8a0' },
+  stoneWall: { name: 'ストーンウォール', type: 'wall',   target: 'ally',  ap: 4, color: '#c8b8a0', throw: true },
+  // 石化：かかると turns 回ぶん自分の番が来ても動けない（自然に解ける）。ドクリーンレイ・クリアポーションで治る
+  petrify:   { name: 'ストーンカース',   type: 'status', target: 'enemy', range: 5, ap: 8, status: 'stone', turns: 2, chance: 0.8, color: '#b0a890' },
+  // ロッククラッシャー：一直線にすっ飛び、通った所の敵・障害物（2倍ダメージ）・毒マスをまとめて砕く。端まで飛んで止まる
+  rockCrash: { name: 'ロッククラッシャー', type: 'dash',  target: 'enemy', power: 1.3, objPower: 2.6, ap: 14, color: '#ffb060', mood: 'attack' },
   // ボス用
   quake:     { name: 'グランドクエイク', type: 'all',    target: 'enemy', power: 0.65, ap: 12, color: '#ffb040' },
   deathRay:  { name: 'デスレイ',         type: 'line',   target: 'enemy', length: 9, width: 1.2, power: 1.1, ap: 10, color: '#ff4060' },
@@ -87,7 +91,7 @@ MB.PARTY = [
   { id: 'mia',   name: 'ミア',     job: '攻撃呪文の達人', hp: 85,  ap: 24, str: 11, def: 8,  spd: 13, spells: ['brightRay', 'brightRayWide', 'cleanRay', 'sylph', 'shield'], ai: 'sage',    sprite: 'mia',   verb: '杖で叩いた',
     crit: 0.03, quotes: { attack: ['うちぬけー！', 'いっけー！', 'まとめて吹き飛べ！'], support: ['おねがい、力を貸して！', 'ここは通さないよ！'], revive: ['いのちのはねがあるよ！'], clean: ['きれいにしちゃえ！', 'どくどく、ばいばーい！'],
       thanks: ['死ぬところだったわ', 'レイン、ありがとう！'], guard: ['ありがとう', '助かる！'] } },
-  { id: 'aisha', name: 'アイシャ', job: '剣と回復',     hp: 110, ap: 30, str: 22, def: 13, spd: 15, spells: ['heal', 'fullHeal'],          ai: 'paladin', sprite: 'aisha', verb: '斬りかかった',
+  { id: 'aisha', name: 'アイシャ', job: '剣と回復',     hp: 110, ap: 30, str: 22, def: 13, spd: 15, spells: ['heal', 'fullHeal', 'rockCrash'], ai: 'paladin', sprite: 'aisha', verb: '斬りかかった',
     heavy: [{ name: '強打', chance: 0.2, power: 1.4, knock: 2 }],
     crit: 0.05, quotes: { attack: ['えいっ！', 'たあっ！'], heal: ['だいじょうぶかな', 'いま治すね'], revive: ['いのちのはねを使って！'],
       thanks: ['危なかった…！', '助かったよ、レイン'], guard: ['もっと守って！', 'ありがとう'] } },
@@ -100,7 +104,7 @@ MB.PARTY = [
 MB.ENEMY_TYPES = [
   { id: 'slime',    name: 'スライム',     hp: 45, ap: 14, str: 13, def: 6,  spd: 6,  spells: [], ai: 'wanderer',  sprite: 'slime',    verb: '体当たりした',   counts: [3, 2, 0] },
   { id: 'goblin',   name: 'ゴブリン',     hp: 60, ap: 18, str: 16, def: 10, spd: 12, spells: [], ai: 'hitAndRun', sprite: 'goblin',   verb: '襲い掛かった',   counts: [2, 2, 2] },
-  { id: 'shaman',   name: 'ロックシャーマン', hp: 52, ap: 18, str: 10, def: 9, spd: 11, spells: ['stoneWall'], ai: 'mason', sprite: 'shaman', verb: '石で殴った', counts: [1, 1, 1] },
+  { id: 'shaman',   name: 'ロックシャーマン', hp: 52, ap: 18, str: 10, def: 9, spd: 11, spells: ['stoneWall', 'petrify'], ai: 'mason', sprite: 'shaman', verb: '石で殴った', counts: [1, 1, 1] },
   { id: 'poison',   name: 'ドクダマ',     hp: 40, ap: 26, str: 9,  def: 6,  spd: 17, spells: [], ai: 'hopper',    sprite: 'poisonball', verb: '体当たりした', poisonOnHit: true, counts: [0, 2, 2] },
   { id: 'bat',      name: 'ナイトバット', hp: 36, ap: 26, str: 11, def: 5,  spd: 22, spells: [], ai: 'erratic',   sprite: 'bat',      verb: '噛みついた',     counts: [0, 2, 0] },
   { id: 'archerG',  name: 'ゴブリンアーチャー', hp: 50, ap: 22, str: 15, def: 8, spd: 14, spells: [], ai: 'archer', sprite: 'goblinArcher', verb: '短剣で刺した', bow: 'enemy', counts: [0, 1, 2] },
@@ -138,11 +142,10 @@ MB.OBJECTS = {
 // アイテム（3フェーズの間、補充されない）
 // target: ally(生存中の味方) / dead(倒れた味方) / point(地点) / wall(行動中のキャラの目の前に岩)
 MB.ITEMS = {
-  potion:   { name: 'ポーション',       target: 'ally',  heal: 40,  desc: 'HPを40回復', count: 4 },
-  hipotion: { name: 'ハイポーション',   target: 'ally',  heal: 100, desc: 'HPを100回復', count: 2 },
+  hipotion: { name: 'ハイポーション',   target: 'ally',  heal: 100, desc: 'HPを100回復', count: 3 },
+  clear:    { name: 'クリアポーション', target: 'ally',  cure: true, desc: '石化などの状態異常を治す', count: 2 },
   feather:  { name: 'いのちのはね',     target: 'dead',  revive: 0.3, desc: '倒れた味方を復活', count: 2 },
   bomb:     { name: 'ばくだん',         target: 'point', damage: 30, radius: 1.5, range: 6, desc: '範囲に30ダメージ', count: 2 },
-  stone:    { name: 'シールドストーン', target: 'wall',  desc: '目の前に岩を作る', count: 2 },
 };
 
 // 旅の途中の遭遇戦：3つのフェーズを勝ち抜く。各フェーズの木の数と地面

@@ -101,13 +101,13 @@
       const cap = Math.max(4, Math.floor((this.orderEl.clientWidth || 600) / per));
       const now = (b.order || []).slice(b.turnIdx || 0).filter((u) => u.alive && !u.isObj);
       const next = (b.nextOrder || []).filter((u) => u.alive && !u.isObj);
-      const key = [now, next].map((l) => l.map((u) => u.uid).join(',')).join('|') + '|' + (b.current ? b.current.uid : '-') + '|' + cap;
+      const key = [now, next].map((l) => l.map((u) => u.uid + (u.stone ? 's' : '')).join(',')).join('|') + '|' + (b.current ? b.current.uid : '-') + '|' + cap;
       if (key === this.orderKey) return;
       this.orderKey = key;
       this.iconCache = this.iconCache || {};
       // 味方は前向きの顔、敵はキャラチップ
       const icon = (id) => (this.iconCache[id] = this.iconCache[id] || MB.Sprites.icon(id).toDataURL());
-      const cell = (u, cls) => `<span class="oicon ${u.side} ${cls} ${u.isBoss ? 'boss' : ''}" title="${esc(u.name)}"><img src="${icon(u.sprite)}" alt=""></span>`;
+      const cell = (u, cls) => `<span class="oicon ${u.side} ${cls} ${u.isBoss ? 'boss' : ''} ${u.stone ? 'stone' : ''}" title="${esc(u.name)}"><img src="${icon(u.sprite)}" alt=""></span>`;
       const out = [];
       now.forEach((u, i) => out.push(cell(u, i === 0 && u === b.current ? 'now' : '')));
       let round = 0;
@@ -136,7 +136,7 @@
     renderStatus(b) {
       const allies = b.party;
       const usable = b.canUseItem();
-      const key = allies.map((u) => `${u.hp}/${Math.floor(u.ap)}/${u.alive}/${u === b.current}`).join('|') +
+      const key = allies.map((u) => `${u.hp}/${Math.floor(u.ap)}/${u.alive}/${u === b.current}/${u.stone}`).join('|') +
         (b.targeting ? b.targeting.kind : '') + '|' + Object.values(b.items).join(',') + '|' + usable + '|' + b.paused + '|' + !!b.player +
         '|' + (b.current ? b.current.side : '');
       if (key === this.statusKey) return;
@@ -145,8 +145,8 @@
       this.partyEl.innerHTML = allies.map((u) => {
         const rate = Math.max(0, u.hp / u.maxHp);
         const cls = !u.alive ? 'dead' : rate < C.LOW_HP ? 'danger' : rate < 0.5 ? 'warn' : '';
-        return `<div class="pbox win ${u === b.current ? 'active' : ''} ${pickable ? 'pickable' : ''} ${cls}" data-uid="${u.uid}">
-          <div class="pname">${u === b.current ? '▶' : ''}${esc(u.name)}<span class="php">${u.hp}</span></div>
+        return `<div class="pbox win ${u === b.current ? 'active' : ''} ${pickable ? 'pickable' : ''} ${cls} ${u.stone > 0 && u.alive ? 'stone' : ''}" data-uid="${u.uid}">
+          <div class="pname">${u === b.current ? '▶' : ''}${esc(u.name)}${u.stone > 0 && u.alive ? '<span class="pst">石化</span>' : ''}<span class="php">${u.hp}</span></div>
           <div class="pbar"><i style="width:${rate * 100}%"></i></div>
         </div>`;
       }).join('');
@@ -155,7 +155,8 @@
       this.itemsEl.innerHTML = Object.keys(MB.ITEMS).map((id) => {
         const it = MB.ITEMS[id];
         const n = b.items[id] || 0;
-        const dis = !usable || n <= 0 || (it.target === 'dead' && !anyDead) || !!b.targeting;
+        const anyStone = allies.some((u) => u.alive && u.stone > 0);
+        const dis = !usable || n <= 0 || (it.target === 'dead' && !anyDead) || (it.cure && !anyStone) || !!b.targeting;
         return `<button class="ibtn ${n <= 0 ? 'empty' : ''}" data-item="${id}" ${dis ? 'disabled' : ''}>
           <span class="iname">${esc(it.name)}<small>${esc(it.desc)}</small></span><b>×${n}</b></button>`;
       }).join('');
@@ -222,7 +223,7 @@
       if (!ids.length) return '<p class="hint">アイテムがない</p>';
       return '<div class="menu">' + ids.map((id) => {
         const it = MB.ITEMS[id];
-        const dis = !b.canUseItem() || (it.target === 'dead' && !b.party.some((u) => !u.alive));
+        const dis = !b.canUseItem() || (it.target === 'dead' && !b.party.some((u) => !u.alive)) || (it.cure && !b.party.some((u) => u.alive && u.stone > 0));
         return `<button data-act="use" data-arg="${id}" ${dis ? 'disabled' : ''}><span>${esc(it.name)}<small class="desc">${esc(it.desc)}</small></span><small>×${b.items[id]}</small></button>`;
       }).join('') + `</div><p class="hint">使うと行動中のキャラの行動力を ${C.ITEM_AP} 消費。3フェーズの間、補充はありません</p>`;
     }

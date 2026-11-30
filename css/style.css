@@ -345,6 +345,9 @@ button.sub { font-size: 13px; }
 .pbox.danger .pbar i { background: linear-gradient(180deg, #ff7070, #c02828); }
 .pbox.danger .pname { color: var(--danger); animation: blink 0.8s steps(2) infinite; }
 .pbox.dead { opacity: 0.55; }
+.pbox.stone { filter: grayscale(0.9); }
+.pst { font-size: 10px; color: #e0d8c0; border: 1px solid #a0988a; border-radius: 2px; padding: 0 2px; margin-left: 2px; }
+.oicon.stone img { filter: grayscale(1) brightness(1.2); }
 .pbox.dead .pname { color: #999; text-decoration: line-through; }
 
 /* どうぐ窓（存在に気づいてもらえるよう大きく） */

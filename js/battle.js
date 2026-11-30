@@ -60,6 +60,7 @@
       this.shake = 0;             // 揺れの残り時間
       this.barT = 0;              // 足元のHPゲージを出す残り時間
       this.ghostHp = def.hp;      // ゲージの減少分（あとから追いつく）
+      this.stone = 0;             // 石化の残り回数（0なら正常）
       this.ghostWait = 0;
       this.fade = 1;
       this.steps = 0;
@@ -508,6 +509,14 @@
           this.current = u;
           // 鱗盾の効果は、かけた本人の次の番まで
           this.units.forEach((m) => { if (m.guardedBy === u) m.guardedBy = null; });
+          // 石化中は動けない。番が来るたびに1つ減り、0になると解ける
+          if (u.stone > 0) {
+            u.stone--;
+            this.caption(u, u.stone > 0 ? `${u.name}は石になっている…` : `${u.name}の石化が解けた！`, u.side, 1.4);
+            await this.wait(700);
+            this.current = null;
+            continue;
+          }
           if (u.isHero) await this.playerTurn(u);
           else await MB.AI.takeTurn(this, u);
           this.current = null;
@@ -1070,8 +1079,26 @@
         sfx('summon');
         for (let i = 0; i < (sp.count || 1); i++) this.summon(u, sp.unit);
       } else if (sp.type === 'wall') {
-        sfx('wall');
-        this.makeWall(target && target.alive ? target : u, u);
+        if (sp.throw) await this.throwRock(u, target && target.alive ? target : u);
+        else { sfx('wall'); this.makeWall(target && target.alive ? target : u, u); }
+      } else if (sp.type === 'status') {
+        // 石化の呪い
+        if (target && target.alive) {
+          this.addEffect('bolt', u.px, u.py, { dur: 0.3, tx: target.px, ty: target.py, color: sp.color });
+          await this.wait(280);
+          if (Math.random() < sp.chance && !target.stone) {
+            target.stone = sp.turns;
+            target.flash = 0.3;
+            sfx('wall');
+            this.addEffect('poof', target.px, target.py, { dur: 0.6 });
+            this.caption(target, `${target.name}は石になった！`, 'warn', 1.6);
+          } else {
+            this.popup(target, 'MISS', '#c8d8ff', false, true);
+            sfx('miss');
+          }
+        }
+      } else if (sp.type === 'dash') {
+        await this.rockCrash(u, sp, target);
       } else if (sp.type === 'cleanse') {
         // ドクリーンレイ：両手を左右に広げ、自分の行と上下の行の毒マスを横一列すべて消す
         sfx('clean');
@@ -1086,6 +1113,9 @@
             this.addEffect('sparkle', p.x, p.y + 4, { dur: 0.7, color: '#e0fff8' });
           }
         }
+        // 同じ行にいる仲間の石化も解ける
+        this.units.filter((m) => m.alive && m.side === u.side && m.stone > 0 && Math.abs(Math.floor(m.y) - cy) <= sp.rows)
+          .forEach((m) => this.cure(m));
       }
       await this.wait(600);
       return true;
@@ -1122,6 +1152,83 @@
       this.addEffect('sparkle', m.px, m.py, { dur: 0.9, color: '#ffffff' });
       this.addEffect('ring', m.px, m.py, { dur: 0.5, color: '#ffffff', r: 10 });
       return m;
+    }
+
+    // 状態異常（石化）を治す
+    cure(m) {
+      if (!m.stone) return;
+      m.stone = 0;
+      this.addEffect('sparkle', m.px, m.py, { dur: 0.8, color: '#ffffff' });
+      this.caption(m, `${m.name}の石化が解けた！`, m.side, 1.4);
+    }
+
+    // ロックシャーマンの投石：放物線で石を投げて、着いた所に岩を置く
+    async throwRock(u, anchor) {
+      const spot = this.freeSpotNear(anchor);
+      if (!spot) return null;
+      const tx = (spot[0] + 1) * HALF, ty = (spot[1] + 1) * HALF + TOP;
+      this.addEffect('rockThrow', u.px, u.py, { dur: 0.35, tx, ty });
+      sfx('miss');
+      await this.wait(330);
+      if (!this.isFree(spot[0], spot[1], null, 2)) return null;
+      sfx('wall');
+      const o = this.spawnObj('rock', spot[0], spot[1]);
+      o.maker = u;
+      this.addEffect('poof', o.px, o.py, { dur: 0.4 });
+      return o;
+    }
+
+    // ロッククラッシャー：dir の方向へ端まですっ飛ぶ。通り道の敵・障害物（2倍）・毒マスを砕く
+    crashPath(u, dir) {
+      const [dx, dy] = dir;
+      const path = [];
+      let x = u.hx, y = u.hy;
+      while (this.inBounds(x + dx, y + dy, u.s)) { x += dx; y += dy; path.push([x, y]); }
+      const hits = new Set(), cells = new Set();
+      for (const [px, py] of path) {
+        for (const o of this.units) {
+          if (o === u || !o.alive || (!o.isObj && o.side === u.side)) continue;
+          if (px < o.hx + o.s && o.hx < px + u.s && py < o.hy + o.s && o.hy < py + u.s) hits.add(o);
+        }
+        const cx = Math.floor((px + u.s / 2) / 2), cy = Math.floor((py + u.s / 2) / 2);
+        if (this.poison.has(cx + ',' + cy)) cells.add(cx + ',' + cy);
+      }
+      return { path, hits: [...hits], cells: [...cells] };
+    }
+
+    async rockCrash(u, sp, target) {
+      const dir = target && target.dir ? target.dir : [0, u.side === 'ally' ? -1 : 1];
+      const plan = this.crashPath(u, dir);
+      if (!plan.path.length) return;
+      sfx('laser');
+      // 着地点：端から戻って、空いている所
+      let land = [u.hx, u.hy];
+      for (let i = plan.path.length - 1; i >= 0; i--) {
+        const [x, y] = plan.path[i];
+        if (this.units.every((o) => o === u || !o.alive || !(x < o.hx + o.s && o.hx < x + u.s && y < o.hy + o.s && o.hy < y + u.s))) { land = [x, y]; break; }
+      }
+      const [ex, ey] = plan.path[plan.path.length - 1];
+      const fx = u.px, fy = u.py;
+      this.addEffect('crashTrail', fx, fy, { dur: 0.8, tx: (ex + u.s / 2) * HALF, ty: (ey + u.s / 2) * HALF + TOP, w: CELL * 0.9, color: sp.color });
+      // 一気にすっ飛ぶ
+      const sx = u.rx, sy = u.ry;
+      u.hx = land[0]; u.hy = land[1];
+      await this.tween(0.25, (p) => { u.rx = sx + (land[0] - sx) * p; u.ry = sy + (land[1] - sy) * p; });
+      u.rx = u.hx; u.ry = u.hy;
+      this.quake = 0.4;
+      for (const t of plan.hits) {
+        if (!t.alive) continue;
+        this.addEffect('burst', t.px, t.py, { dur: 0.4, color: sp.color, r: 12 });
+        this.damage(t, this.calcPhysical(u, t, t.isObj ? sp.objPower : sp.power), { big: t.isObj, src: u });
+      }
+      for (const key of plan.cells) {
+        this.poison.delete(key);
+        const [x, y] = key.split(',').map(Number);
+        const p = toPx(x + 0.5, y + 0.5);
+        this.addEffect('poof', p.x, p.y + 4, { dur: 0.4 });
+      }
+      if (plan.hits.length) sfx('heavy');
+      await this.wait(300);
     }
 
     // 目の前に岩（シールド）を作る。ふさがっていたら近くの空きマス
@@ -1343,6 +1450,7 @@
       this.announce(u, `${u.name}「${it.name}」`);
       sfx(it.revive ? 'revive' : 'item');
       if (it.heal) this.heal(target, it.heal);
+      if (it.cure) this.cure(target);
       if (it.revive) this.revive(target, it.revive);
       if (it.damage) {
         const p = toPx(target.x, target.y);
@@ -1352,7 +1460,6 @@
         this.units.filter((t) => t.alive && (t.side === 'enemy' || t.isObj) && Math.hypot(t.x - target.x, t.y - target.y) <= it.radius + 0.25)
           .forEach((t) => this.damage(t, Math.round(it.damage * rand(0.9, 1.1))));
       }
-      if (it.target === 'wall') this.makeWall(u, u);
       return true;
     }
 
@@ -1503,6 +1610,7 @@
       let mode = 'normal';
       if (!u.alive) mode = 'gray';
       else if (u.flash > 0 && Math.floor(u.flash * 25) % 2 === 0) mode = 'flash';
+      else if (u.stone > 0) mode = 'stone';
       const spr = MB.Sprites.get(u.sprite, mode);
       g.save();
       if (!u.alive) g.globalAlpha = this.party.includes(u) ? 0.75 : Math.max(0, u.fade);
@@ -1864,6 +1972,32 @@
           g.strokeStyle = '#d0ecff';
           g.lineWidth = 1;
           g.strokeRect(p0.x + 0.5, p0.y + 0.5, p1.x - p0.x - 1, p1.y - p0.y - 1);
+          break;
+        }
+        case 'rockThrow': {
+          const p = Math.min(1, k);
+          const x = e.x + (e.tx - e.x) * p, y = e.y + (e.ty - e.y) * p - Math.sin(p * Math.PI) * 18 - 4;
+          g.fillStyle = '#8a8a96';
+          g.fillRect(Math.round(x) - 2, Math.round(y) - 2, 5, 4);
+          g.fillStyle = '#d0d0dc';
+          g.fillRect(Math.round(x) - 2, Math.round(y) - 2, 2, 1);
+          break;
+        }
+        case 'crashTrail': {
+          // すっ飛んだ軌跡がレーザーのように残る
+          const grow = Math.min(1, k * 5);
+          const ang = Math.atan2(e.ty - e.y, e.tx - e.x);
+          const len = Math.hypot(e.tx - e.x, e.ty - e.y) * grow;
+          const fl = Math.random() * 0.25 + 0.75;
+          g.translate(e.x, e.y - 4);
+          g.rotate(ang);
+          g.globalAlpha = (1 - k) * fl;
+          g.fillStyle = e.color;
+          g.fillRect(0, -e.w / 2, len, e.w);
+          g.fillStyle = '#ffffff';
+          g.fillRect(0, -e.w / 6, len, e.w / 3);
+          g.fillStyle = 'rgba(255,220,160,0.8)';
+          for (let i = 0; i < 6; i++) g.fillRect(Math.random() * len, (Math.random() - 0.5) * e.w * 1.4, 2, 2);
           break;
         }
         case 'drop': {
