@@ -14,8 +14,9 @@
       this.onExit = onExit;
       this.scoreEl = $('#score-line');
       this.scoreKey = '';
-      this.statusEl = $('#status-list');
-      this.itemsEl = $('#item-summary');
+      this.partyEl = $('#party-bar');
+      this.itemsEl = $('#item-list-b');
+      this.itemHintEl = $('#item-hint');
       this.cmdEl = $('#command-body');
       this.turnEl = $('#turn-label');
       this.pauseEl = $('#pause-badge');
@@ -29,7 +30,18 @@
         const btn = e.target.closest('button[data-act]');
         if (btn && !btn.disabled) this.command(btn.dataset.act, btn.dataset.arg);
       };
-      this.statusEl.onclick = (e) => {
+      // どうぐ窓のボタン：AIの行動中なら自動でポーズしてから使う
+      this.itemsEl.onclick = (e) => {
+        const btn = e.target.closest('button[data-item]');
+        if (!btn || btn.disabled || !this.battle) return;
+        const b = this.battle;
+        if (!b.player && !b.paused) b.togglePause();
+        this.menu = null;
+        this.startItem(btn.dataset.item);
+        this.cmdKey = '';
+        this.statusKey = '';
+      };
+      this.partyEl.onclick = (e) => {
         const row = e.target.closest('[data-uid]');
         if (!row || !this.battle || !this.battle.targeting) return;
         const u = this.battle.units.find((x) => x.uid === Number(row.dataset.uid));
@@ -84,27 +96,38 @@
       this.scoreEl.innerHTML = `<span>SCORE <b>${b.score}</b></span><span class="pops">${pops}</span><span class="hi">HI ${hi}</span>`;
     }
 
-    // HPゲージ（行動力は数字で小さく）
+    // フィールドの下の4つの小窓（名前とHPゲージ）＋どうぐ窓
     renderStatus(b) {
       const allies = b.party;
+      const usable = b.canUseItem();
       const key = allies.map((u) => `${u.hp}/${Math.floor(u.ap)}/${u.alive}/${u === b.current}`).join('|') +
-        (b.targeting ? b.targeting.kind : '') + '|' + Object.values(b.items).join(',');
+        (b.targeting ? b.targeting.kind : '') + '|' + Object.values(b.items).join(',') + '|' + usable + '|' + b.paused + '|' + !!b.player +
+        '|' + (b.current ? b.current.side : '');
       if (key === this.statusKey) return;
       this.statusKey = key;
       const pickable = b.targeting && (b.targeting.kind === 'allyUnit' || b.targeting.kind === 'deadAlly');
-      this.statusEl.innerHTML = allies.map((u) => {
+      this.partyEl.innerHTML = allies.map((u) => {
         const rate = Math.max(0, u.hp / u.maxHp);
         const cls = !u.alive ? 'dead' : rate < C.LOW_HP ? 'danger' : rate < 0.5 ? 'warn' : '';
-        return `<div class="srow ${u === b.current ? 'active' : ''} ${pickable ? 'pickable' : ''} ${cls}" data-uid="${u.uid}">
-          <span class="cur">${u === b.current ? '▶' : ''}</span>
-          <span class="sname">${esc(u.name)}</span>
-          <span class="shp">${u.hp}<small>/${u.maxHp}</small></span>
-          <span class="sbar"><i style="width:${rate * 100}%"></i></span>
-          <span class="sap">行動力 <b>${Math.floor(u.ap)}</b></span>
+        return `<div class="pbox win ${u === b.current ? 'active' : ''} ${pickable ? 'pickable' : ''} ${cls}" data-uid="${u.uid}">
+          <div class="pname">${u === b.current ? '▶' : ''}${esc(u.name)}<span class="php">${u.hp}</span></div>
+          <div class="pbar"><i style="width:${rate * 100}%"></i></div>
         </div>`;
       }).join('');
-      const items = Object.keys(MB.ITEMS).map((id) => `${MB.ITEMS[id].name}<b>${b.items[id] || 0}</b>`);
-      this.itemsEl.innerHTML = '<span class="lbl">どうぐ</span>' + items.map((s) => `<span>${s}</span>`).join('');
+      // どうぐ窓：ここから直接使える
+      const anyDead = allies.some((u) => !u.alive);
+      this.itemsEl.innerHTML = Object.keys(MB.ITEMS).map((id) => {
+        const it = MB.ITEMS[id];
+        const n = b.items[id] || 0;
+        const dis = !usable || n <= 0 || (it.target === 'dead' && !anyDead) || !!b.targeting;
+        return `<button class="ibtn ${n <= 0 ? 'empty' : ''}" data-item="${id}" ${dis ? 'disabled' : ''}>
+          <span class="iname">${esc(it.name)}<small>${esc(it.desc)}</small></span><b>×${n}</b></button>`;
+      }).join('');
+      const cur = b.current;
+      this.itemHintEl.textContent = b.over ? '' :
+        usable ? `${cur.name} の行動力を${C.ITEM_AP}使って、いつでも使える` :
+        cur && cur.side === 'enemy' ? '敵の行動中は使えない（味方の番に使おう）' :
+        cur && cur.side === 'ally' ? `行動力が足りない（${C.ITEM_AP}必要）` : '';
     }
 
     renderCommands(b) {

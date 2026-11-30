@@ -47,6 +47,7 @@
       this.bow = def.bow === 'enemy' ? MB.ENEMY_BOW : def.bow ? MB.BOW : null;
       this.crit = side === 'ally' ? (def.crit || 0) : 0;   // 会心は味方だけ
       this.quotes = def.quotes || null;
+      this.poisonOnHit = !!def.poisonOnHit;   // 当たると毒マスを作る（ドクダマ）
       this.desperateSpells = def.desperate || [];
       this.heavy = def.heavy ? [].concat(def.heavy) : [];
       this.s = def.size || 2;
@@ -107,6 +108,7 @@
       this.logEntry = null;
       this.cutin = null;       // 会心の一撃のカットイン
       this.score = 0;          // 3フェーズ通しのスコア
+      this.poison = new Map(); // 毒マス 'cx,cy' → { ttl }（Infinity は消えない）
       this.scoreFx = [];       // スコア加算の小さな表示
       this.flashScreen = 0;    // 全体攻撃の画面フラッシュ
       this.destroyed = false;
@@ -148,6 +150,8 @@
       if (st.boss && this.cfg.boss) this.addUnit(this.cfg.boss, 'enemy');
       this.placeUnits();
       if (this.cfg.obstacles) this.placeTrees(st.trees);
+      this.poison = new Map();
+      this.placePoison((MB.POISON.tiles || [])[i] || 0);
       this.buildBackground(st.ground);
     }
 
@@ -201,6 +205,53 @@
           made++;
         }
       }
+    }
+
+    // ---------------- 毒マス ----------------
+    placePoison(n) {
+      let tries = 0, made = 0;
+      while (made < n && tries++ < 200) {
+        const cx = Math.floor(rand(0, N)), cy = Math.floor(rand(4, N - 3));
+        const key = cx + ',' + cy;
+        if (this.poison.has(key)) continue;
+        // 誰かが立っているマスや障害物のマスには置かない
+        if (this.units.some((o) => o.alive && this.coversCell(o, cx, cy))) continue;
+        this.poison.set(key, { ttl: Infinity });
+        made++;
+      }
+    }
+
+    coversCell(u, cx, cy) {
+      return Math.floor(u.hx / 2) <= cx && cx <= Math.floor((u.hx + u.s - 1) / 2) &&
+             Math.floor(u.hy / 2) <= cy && cy <= Math.floor((u.hy + u.s - 1) / 2);
+    }
+
+    // 駒の中心がどのマスにあるかで判定（1マスを半歩2回で通ると2回ダメージ）
+    poisonAt(hx, hy, s = 2) {
+      if (!this.poison.size) return false;
+      const cx = Math.floor((hx + s / 2) / 2), cy = Math.floor((hy + s / 2) / 2);
+      return this.poison.has(cx + ',' + cy);
+    }
+
+    // 毒玉の攻撃：相手のまわりに毒マスを作る
+    spreadPoison(t) {
+      const cx = clamp(Math.floor(t.x), 0, N - 1), cy = clamp(Math.floor(t.y), 0, N - 1);
+      const cells = [[cx, cy]];
+      const around = DIRS.map(([dx, dy]) => [cx + dx, cy + dy]).filter(([x, y]) => x >= 0 && y >= 0 && x < N && y < N);
+      while (cells.length < MB.POISON.spread && around.length) cells.push(around.splice(Math.floor(Math.random() * around.length), 1)[0]);
+      cells.forEach(([x, y]) => {
+        const old = this.poison.get(x + ',' + y);
+        if (!old || old.ttl !== Infinity) this.poison.set(x + ',' + y, { ttl: MB.POISON.ttl });
+        const p = toPx(x + 0.5, y + 0.5);
+        this.addEffect('poof', p.x, p.y + 4, { dur: 0.5, color: '#b060e0' });
+      });
+    }
+
+    // 毒マスの上を半歩通るたびにダメージ
+    async poisonStep(u) {
+      if (!u.alive || u.isObj || !this.poisonAt(u.hx, u.hy, u.s)) return;
+      this.addEffect('bubble', u.px, u.py, { dur: 0.6 });
+      this.damage(u, MB.POISON.damage, { poison: true });
     }
 
     spawnObj(kind, hx, hy) {
@@ -405,6 +456,13 @@
       await this.wait(1400);
       while (!this.over) {
         this.round++;
+        if (this.round > 1) {
+          for (const [k, v] of this.poison) {
+            if (v.ttl === Infinity) continue;
+            v.ttl--;
+            if (v.ttl <= 0) this.poison.delete(k);
+          }
+        }
         this.units.forEach((u) => {
           if (!u.alive || u.isObj) return;
           // ボスは追い詰められると行動力が増える
@@ -534,6 +592,8 @@
       if (u.ap < 1) return 'noap';
       u.ap -= 1;
       await this.slide(u, nx, ny, C.STEP_TIME);
+      await this.poisonStep(u);
+      if (!u.alive) return 'abort';
       return 'moved';
     }
 
@@ -549,7 +609,7 @@
     //  仲間の駒は通れない。attack のときは敵の駒にぶつかる所までを経路に含める。
     //  viaObj のときは障害物にぶつかる所も経路に含める（障害物を壊して進む）
     //  目標に届かなければ、いちばん近づける所までの経路を返す
-    findPath(u, thx, thy, attack, viaObj) {
+    findPath(u, thx, thy, attack, viaObj, avoidPoison) {
       const key = (x, y) => y * 64 + x;
       const metric = (x, y) => Math.max(Math.abs(thx - x), Math.abs(thy - y)) + Math.hypot(thx - x, thy - y) * 0.001;
       const prev = new Map([[key(u.hx, u.hy), null]]);
@@ -567,6 +627,7 @@
             if (!attack) continue;
             if (o.isObj ? !viaObj : o.side === u.side) continue;
           }
+          if (avoidPoison && !o && this.poisonAt(nx, ny, u.s)) continue;
           prev.set(k, [x, y]);
           const m = metric(nx, ny);
           if (m < bestM - 1e-9) { bestM = m; best = [nx, ny]; }
@@ -595,6 +656,11 @@
         }
       }
       let p = this.findPath(u, thx, thy, attack, false);
+      // 毒マスを避けても同じくらい近づけるなら、避ける道を選ぶ
+      if (this.poison.size) {
+        const safe = this.findPath(u, thx, thy, attack, false, true);
+        if (safe.m <= p.m + 0.01 && (safe.path.length || !p.path.length)) p = safe;
+      }
       if (attack) {
         const p2 = this.findPath(u, thx, thy, true, true);
         // 障害物にぶつかる道の方が目標に近づけるなら、そちら（障害物を壊して進む）
@@ -731,6 +797,7 @@
       }
       await this.tween(0.09, (p) => { a.ox = (sx / l) * lunge * (1 - p); a.oy = (sy / l) * lunge * (1 - p); });
       a.ox = a.oy = 0;
+      if (a.poisonOnHit && hit) this.spreadPoison(t);
       if (heavy && hit && t.alive) await this.knockback(t, sx, sy, heavy.knock === 'wall' ? 99 : heavy.knock, heavy.knock === 'wall' ? dmg : 0);
       await this.wait(heavy || crit ? 420 : 260);
     }
@@ -777,10 +844,11 @@
       t.ghostWait = 0.45;
       if (o.big) this.quake = Math.max(this.quake, 0.25);
       if (!o.noLog) this.logDamage('dmg', amount);
-      this.popup(t, String(amount), o.big ? '#ffe040' : '#ffffff', o.big);
+      this.popup(t, String(amount), o.poison ? '#d090ff' : o.big ? '#ffe040' : '#ffffff', o.big);
       if (t.hp <= 0) {
         t.alive = false;
         t.ap = 0;
+        if (this.party.includes(t)) this.reviveHint(t);
         this.addEffect('poof', t.px, t.py, { dur: 0.6 });
         if (t.isObj) this.popup(t, 'こわれた', '#e8e8e8', false, true);
         this.checkEnd();
@@ -797,6 +865,23 @@
       this.logDamage('heal', v);
       this.popup(t, String(v), '#7dffa0');
       this.addEffect('sparkle', t.px, t.py, { dur: 0.6, color: '#7dffa0' });
+    }
+
+    // 仲間が倒れたら、生き残っている誰かが蘇生手段を教えてくれる
+    reviveHint(fallen) {
+      const alive = this.party.filter((m) => m.alive && m !== fallen);
+      if (!alive.length) return;
+      const who = alive[Math.floor(Math.random() * alive.length)];
+      let line = null;
+      if ((this.items.feather || 0) > 0) {
+        const q = who.quotes && who.quotes.revive;
+        line = q && q.length ? q[0] : 'いのちのはねで蘇生できる！';
+      } else {
+        const hero = this.party.find((m) => m.isHero && m.alive);
+        if (hero && hero !== who) line = `${hero.name}、竜命を…！`;
+      }
+      if (!line) return;
+      setTimeout(() => { if (who.alive && !this.over) this.caption(who, `${who.name}「${line}」`, 'ally', 2.4); }, 700);
     }
 
     addScore(n, at) {
@@ -1224,6 +1309,8 @@
       g.drawImage(this.bg, qx, qy);
       g.setTransform(S, 0, 0, S, qx, qy);
 
+      this.renderPoison(g);
+
       // 主人公の移動できる範囲（半歩8方向なので四角）
       if (this.player && !this.targeting) {
         const u = this.player.u;
@@ -1346,6 +1433,30 @@
         g.strokeText(p.text, p.x, py);
         g.fillStyle = p.color;
         g.fillText(p.text, p.x, py);
+        g.globalAlpha = 1;
+      }
+    }
+
+    // 毒マス：紫の沼にぷくぷく泡
+    renderPoison(g) {
+      for (const [key, v] of this.poison) {
+        const [cx, cy] = key.split(',').map(Number);
+        const x = cx * CELL, y = cy * CELL + TOP;
+        const blink = v.ttl === 1 && Math.floor(this.time * 6) % 2 === 0;
+        g.globalAlpha = blink ? 0.35 : 0.75;
+        g.fillStyle = '#5a2080';
+        g.fillRect(x + 1, y + 1, CELL - 2, CELL - 2);
+        g.fillStyle = '#8a40b8';
+        g.fillRect(x + 2, y + 2, CELL - 4, CELL - 4);
+        g.fillStyle = '#b070e0';
+        g.fillRect(x + 3, y + 3, 4, 1); g.fillRect(x + 9, y + 10, 3, 1);
+        // 泡
+        for (let i = 0; i < 2; i++) {
+          const ph = (this.time * 0.8 + i * 0.5 + (cx * 7 + cy * 3) * 0.13) % 1;
+          g.globalAlpha = (blink ? 0.3 : 0.9) * (1 - ph);
+          g.fillStyle = '#e0b0ff';
+          g.fillRect(Math.round(x + 4 + i * 6 + Math.sin(ph * 6) * 1), Math.round(y + 12 - ph * 9), 2, 2);
+        }
         g.globalAlpha = 1;
       }
     }
@@ -1573,6 +1684,14 @@
             g.strokeStyle = i === 0 ? '#ffffff' : '#ffd060';
             g.lineWidth = 2;
             g.beginPath(); g.arc(e.x, e.y - 4, kk * 220, 0, Math.PI * 2); g.stroke();
+          }
+          break;
+        }
+        case 'bubble': {
+          g.globalAlpha = 1 - k;
+          g.fillStyle = '#d090ff';
+          for (let i = 0; i < 4; i++) {
+            g.fillRect(Math.round(e.x - 5 + i * 3), Math.round(e.y - 2 - k * 14 - (i % 2) * 3), 2, 2);
           }
           break;
         }

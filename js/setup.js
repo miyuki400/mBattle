@@ -7,7 +7,7 @@
 // =============================================================
 (function () {
   const $ = (s) => document.querySelector(s);
-  const STORE_KEY = 'mbattle.setup.v3';
+  const STORE_KEY = 'mbattle.setup.v4';
   const STATS = [['hp', 'HP'], ['ap', '行動力'], ['str', '力'], ['def', '防御'], ['spd', '素早さ']];
   const STAGE_SHORT = MB.STAGES.map((s) => s.short);
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));

@@ -59,7 +59,7 @@ MB.SPECIALS = {
 MB.BOSS_ROAR = { name: '雄叫び', push: 4 };
 
 MB.AI_LABELS = {
-  player: '操作', brute: '突撃', hitAndRun: 'ヒット＆アウェイ', wanderer: '気まぐれ', erratic: '飛びまわる',
+  player: '操作', brute: '突撃', hitAndRun: 'ヒット＆アウェイ', wanderer: '気まぐれ', erratic: '飛びまわる', hopper: 'ころころ毒',
   caster: '呪文使い', sage: '攻撃呪文の達人', paladin: '攻撃＋回復', archer: '弓使い', healer: '回復役',
   mason: '障害物づくり', boss: 'ボス',
 };
@@ -70,13 +70,13 @@ MB.AI_LABELS = {
 //  quotes… 呪文や特技のときにときどき出るセリフ
 MB.PARTY = [
   { id: 'rain',  name: 'レイン',   job: '主人公',       hp: 150, ap: 28, str: 28, def: 16, spd: 14, spells: [],                          ai: 'player',  sprite: 'rain',  verb: '切りつけた', isHero: true,
-    crit: 0.15, quotes: { attack: ['うりゃー！', 'くらえっ！', 'これで終わりだ！'], special: ['うおおおおっ！', 'まだだ…まだ終わらない！'] } },
+    crit: 0.15, quotes: { attack: ['うりゃー！', 'くらえっ！', 'これで終わりだ！'], special: ['うおおおおっ！', 'まだだ…まだ終わらない！'], revive: ['いのちのはねがまだある！'] } },
   { id: 'mia',   name: 'ミア',     job: '攻撃呪文の達人', hp: 85,  ap: 24, str: 11, def: 8,  spd: 13, spells: ['brightRay', 'sylph', 'shield'], ai: 'sage',    sprite: 'mia',   verb: '杖で叩いた',
-    crit: 0.03, quotes: { attack: ['うちぬけー！', 'いっけー！', 'まとめて吹き飛べ！'], support: ['おねがい、力を貸して！', 'ここは通さないよ！'] } },
+    crit: 0.03, quotes: { attack: ['うちぬけー！', 'いっけー！', 'まとめて吹き飛べ！'], support: ['おねがい、力を貸して！', 'ここは通さないよ！'], revive: ['いのちのはねがあるよ！'] } },
   { id: 'aisha', name: 'アイシャ', job: '剣と回復',     hp: 110, ap: 24, str: 21, def: 13, spd: 15, spells: ['flare', 'heal', 'shield'],   ai: 'paladin', sprite: 'aisha', verb: '斬りかかった',
-    crit: 0.05, quotes: { attack: ['えいっ！', '燃えちゃえ！'], heal: ['だいじょうぶかな', 'いま治すね'], support: ['ここで食い止める！'] } },
+    crit: 0.05, quotes: { attack: ['えいっ！', '燃えちゃえ！'], heal: ['だいじょうぶかな', 'いま治すね'], support: ['ここで食い止める！'], revive: ['いのちのはねを使って！'] } },
   { id: 'jill',  name: 'ジル',     job: '弓と回復',     hp: 95,  ap: 32, str: 19, def: 10, spd: 18, spells: ['heal', 'fullHeal'],          ai: 'archer',  sprite: 'jill',  verb: '短剣で突いた', bow: 'ally',
-    crit: 0.1, quotes: { attack: ['これでどう？', 'ねらい撃ち！'], heal: ['がんばって！', 'もう少しよ！', 'まかせて！'] } },
+    crit: 0.1, quotes: { attack: ['これでどう？', 'ねらい撃ち！'], heal: ['がんばって！', 'もう少しよ！', 'まかせて！'], revive: ['いのちのはねで蘇生しましょ！'] } },
 ];
 
 // 敵（counts = [フェーズ１, フェーズ２, フェーズ３] の出現数）
@@ -84,6 +84,7 @@ MB.ENEMY_TYPES = [
   { id: 'slime',    name: 'スライム',     hp: 45, ap: 14, str: 13, def: 6,  spd: 6,  spells: [], ai: 'wanderer',  sprite: 'slime',    verb: '体当たりした',   counts: [3, 2, 0] },
   { id: 'goblin',   name: 'ゴブリン',     hp: 60, ap: 18, str: 16, def: 10, spd: 12, spells: [], ai: 'hitAndRun', sprite: 'goblin',   verb: '襲い掛かった',   counts: [2, 2, 2] },
   { id: 'shaman',   name: 'ロックシャーマン', hp: 52, ap: 18, str: 10, def: 9, spd: 11, spells: ['stoneWall'], ai: 'mason', sprite: 'shaman', verb: '石で殴った', counts: [1, 1, 1] },
+  { id: 'poison',   name: 'ドクダマ',     hp: 40, ap: 26, str: 9,  def: 6,  spd: 17, spells: [], ai: 'hopper',    sprite: 'poisonball', verb: '体当たりした', poisonOnHit: true, counts: [0, 2, 2] },
   { id: 'bat',      name: 'ナイトバット', hp: 36, ap: 26, str: 11, def: 5,  spd: 22, spells: [], ai: 'erratic',   sprite: 'bat',      verb: '噛みついた',     counts: [0, 2, 0] },
   { id: 'archerG',  name: 'ゴブリンアーチャー', hp: 50, ap: 22, str: 15, def: 8, spd: 14, spells: [], ai: 'archer', sprite: 'goblinArcher', verb: '短剣で刺した', bow: 'enemy', counts: [0, 1, 2] },
   { id: 'skeleton', name: 'スケルトン',   hp: 85, ap: 16, str: 20, def: 14, spd: 9,  spells: [], ai: 'brute',     sprite: 'skeleton', verb: '切りつけた',     counts: [0, 1, 2],
@@ -122,7 +123,7 @@ MB.OBJECTS = {
 MB.ITEMS = {
   potion:   { name: 'ポーション',       target: 'ally',  heal: 40,  desc: 'HPを40回復', count: 4 },
   hipotion: { name: 'ハイポーション',   target: 'ally',  heal: 100, desc: 'HPを100回復', count: 2 },
-  feather:  { name: 'いのちのはね',     target: 'dead',  revive: 0.3, desc: '倒れた味方を復活', count: 1 },
+  feather:  { name: 'いのちのはね',     target: 'dead',  revive: 0.3, desc: '倒れた味方を復活', count: 2 },
   bomb:     { name: 'ばくだん',         target: 'point', damage: 30, radius: 1.5, range: 6, desc: '範囲に30ダメージ', count: 2 },
   stone:    { name: 'シールドストーン', target: 'wall',  desc: '目の前に岩を作る', count: 2 },
 };
@@ -133,6 +134,10 @@ MB.STAGES = [
   { title: 'フェーズ２', short: 'P2', trees: 4, ground: 'dirt' },
   { title: 'フェーズ３', short: 'P3', trees: 2, ground: 'stone', boss: true },
 ];
+
+// 毒マス：上を半歩通るごとにダメージ（敵も味方も）。
+//  tiles … 各フェーズに最初からある毒マスの数 / ttl … 毒玉が作った毒マスが消えるまでのターン数
+MB.POISON = { damage: 7, tiles: [2, 4, 4], ttl: 3, spread: 2 };
 
 // スコア：敵や障害物に与えたダメージ・味方の回復量は等倍。切り札は100、アイテムは一律30
 MB.SCORE = { special: 100, item: 30 };

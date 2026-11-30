@@ -192,7 +192,7 @@ button.sub { font-size: 13px; }
 }
 #field {
   display: block;
-  height: clamp(380px, calc(100vh - 60px), 736px);
+  height: clamp(380px, calc(100vh - 110px), 736px);
   width: auto;
   aspect-ratio: 22 / 23;
   image-rendering: pixelated;
@@ -298,13 +298,44 @@ button.sub { font-size: 13px; }
 .danger { color: var(--danger); }
 .lose-t { color: var(--danger); }
 
+/* フィールドの下：味方4人の小窓（フィールドと同じ幅に4等分） */
+#party-bar {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+}
+.pbox { padding: 3px 7px 5px; border-width: 2px; min-width: 0; }
+.pbox.active { border-color: var(--accent); box-shadow: 0 0 0 2px #000, 0 0 8px rgba(255, 224, 96, 0.6); }
+.pbox.pickable { cursor: pointer; outline: 2px dashed rgba(255, 240, 150, 0.8); outline-offset: 1px; }
+.pname { display: flex; justify-content: space-between; gap: 4px; font-size: 13px; white-space: nowrap; overflow: hidden; }
+.php { color: #d8e0ff; font-size: 12px; }
+.pbar { height: 6px; background: #000; border: 1px solid #8090d0; margin-top: 2px; }
+.pbar i { display: block; height: 100%; background: linear-gradient(180deg, #78f090, #30b050); transition: width 0.35s; }
+.pbox.warn .pbar i { background: linear-gradient(180deg, #ffe070, #d0a020); }
+.pbox.danger .pbar i { background: linear-gradient(180deg, #ff7070, #c02828); }
+.pbox.danger .pname { color: var(--danger); animation: blink 0.8s steps(2) infinite; }
+.pbox.dead { opacity: 0.55; }
+.pbox.dead .pname { color: #999; text-decoration: line-through; }
+
+/* どうぐ窓（存在に気づいてもらえるよう大きく） */
+#item-window { display: flex; flex-direction: column; gap: 6px; }
+.iw-head { color: var(--accent); font-size: 16px; }
+.iw-head small { color: var(--muted); font-size: 11px; margin-left: 6px; }
+#item-list-b { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.ibtn { display: flex; justify-content: space-between; align-items: center; gap: 6px; text-align: left; padding: 5px 8px; font-size: 14px; }
+.ibtn .iname { display: flex; flex-direction: column; min-width: 0; }
+.ibtn small { font-size: 10px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ibtn b { font-weight: normal; color: var(--ap); font-size: 16px; }
+.ibtn:not(:disabled) { border-color: #ffe9a0; }
+.ibtn.empty { opacity: 0.3; }
+#item-hint { margin: 0; font-size: 12px; color: var(--muted); min-height: 1.3em; }
+#score-window { padding: 6px 10px; }
+
 #score-line {
   display: flex;
   align-items: baseline;
   gap: 10px;
-  padding: 0 6px 6px;
-  margin-bottom: 4px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.2);
+  padding: 0 2px;
   font-size: 15px;
   color: #d8e0ff;
 }
@@ -331,7 +362,10 @@ button.sub { font-size: 13px; }
 
 @media (max-width: 760px) {
   /* スマホは2列で詰める */
-  #status-list { display: grid; grid-template-columns: 1fr 1fr; column-gap: 8px; }
+  #party-bar { gap: 4px; }
+  .pbox { padding: 2px 4px 4px; }
+  .pname { font-size: 11px; letter-spacing: -0.5px; }
+  .php { font-size: 10px; }
   .srow { font-size: 15px; }
   .srow + .srow { border-top: 0; }
 }

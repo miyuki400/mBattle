@@ -252,6 +252,26 @@
       },
     },
 
+    // ドクダマ：ころころ相手を変えては体当たりし、すぐ離れる（当たると毒マスができる）
+    hopper: {
+      vague: 0.2,
+      async act(b, u, s) {
+        const foes = b.opponentsOf(u);
+        if (!foes.length) return false;
+        if (u._justHit) {
+          u._justHit = false;
+          await retreatFrom(b, u, u._lastHit || nearest(u, foes), rand(1, 2), s.reserve, 1.2);
+          return chance(0.75);
+        }
+        // さっきとは別の相手を、近い順の上位からランダムに
+        const pool = foes.filter((f) => f !== u._lastHit).sort((a, c) => dist(u, a) - dist(u, c)).slice(0, 3);
+        const t = pick(pool.length ? pool : foes);
+        const r = await approachAndAttack(b, u, t, s.reserve);
+        if (r === 'attacked') { u._justHit = true; u._lastHit = t; return true; }
+        return false;
+      },
+    },
+
     erratic: {
       vague: 0.3,
       async act(b, u, s) {
