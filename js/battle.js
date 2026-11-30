@@ -72,6 +72,7 @@
   }
 
   const toPx = (x, y) => ({ x: x * CELL, y: y * CELL + TOP });
+  const sfx = (name) => { if (MB.Audio) MB.Audio.se(name); };
   const FULLWIDTH = (i) => String.fromCharCode(0xff21 + i); // Ａ, Ｂ, …
 
   class Battle {
@@ -241,14 +242,27 @@
     // 毒玉の攻撃：相手のまわりに毒マスを作る
     spreadPoison(t) {
       const cx = clamp(Math.floor(t.x), 0, N - 1), cy = clamp(Math.floor(t.y), 0, N - 1);
+      const R = MB.POISON.radius || 1;
       const cells = [[cx, cy]];
-      const around = DIRS.map(([dx, dy]) => [cx + dx, cy + dy]).filter(([x, y]) => x >= 0 && y >= 0 && x < N && y < N);
-      while (cells.length < MB.POISON.spread && around.length) cells.push(around.splice(Math.floor(Math.random() * around.length), 1)[0]);
+      const around = [];
+      for (let dy = -R; dy <= R; dy++) for (let dx = -R; dx <= R; dx++) {
+        const x = cx + dx, y = cy + dy;
+        if ((dx || dy) && x >= 0 && y >= 0 && x < N && y < N) around.push([x, y, Math.max(Math.abs(dx), Math.abs(dy))]);
+      }
+      // 近いマスほど飛び散りやすい
+      while (cells.length < MB.POISON.spread && around.length) {
+        const w = around.map((c) => (c[2] === 1 ? 2 : 1));
+        let r = Math.random() * w.reduce((a, b) => a + b, 0), k = 0;
+        while ((r -= w[k]) > 0) k++;
+        const [x, y] = around.splice(k, 1)[0];
+        cells.push([x, y]);
+      }
+      sfx('splash');
       cells.forEach(([x, y]) => {
         const old = this.poison.get(x + ',' + y);
         if (!old || old.ttl !== Infinity) this.poison.set(x + ',' + y, { ttl: MB.POISON.ttl });
         const p = toPx(x + 0.5, y + 0.5);
-        this.addEffect('poof', p.x, p.y + 4, { dur: 0.5, color: '#b060e0' });
+        this.addEffect('drop', t.px, t.py, { dur: 0.35, tx: p.x, ty: p.y });
       });
     }
 
@@ -256,6 +270,7 @@
     async poisonStep(u) {
       if (!u.alive || u.isObj || !this.poisonAt(u.hx, u.hy, u.s)) return;
       this.addEffect('bubble', u.px, u.py, { dur: 0.6 });
+      sfx('poison');
       this.damage(u, MB.POISON.damage, { poison: true });
     }
 
@@ -366,6 +381,7 @@
 
     destroy() {
       this.destroyed = true;
+      if (MB.Audio) MB.Audio.stopMusic();
       window.removeEventListener('keydown', this.onKeyDown);
       window.removeEventListener('keyup', this.onKeyUp);
       window.removeEventListener('blur', this.onBlur);
@@ -446,12 +462,15 @@
 
     // ---------------- 進行 ----------------
     async run() {
+      const A = MB.Audio;
       for (let i = 0; i < MB.STAGES.length; i++) {
         if (i > 0) this.setupStage(i);
+        if (A) { A.init(); A.se('start'); A.playMusic(MB.STAGES[i].boss ? 'boss' : 'battle'); }
         const won = await this.runStage();
-        if (!won) { this.ui.showResult('lose', this); return; }
-        if (i < MB.STAGES.length - 1) await this.ui.showStageClear(this);
+        if (!won) { if (A) A.jingle('defeat'); this.ui.showResult('lose', this); return; }
+        if (i < MB.STAGES.length - 1) { if (A) A.jingle('clear'); await this.ui.showStageClear(this); }
       }
+      if (A) A.jingle('champion');
       this.ui.showResult('champion', this);
     }
 
@@ -819,8 +838,10 @@
       if (Math.random() < missRate) {
         this.popup(t, 'MISS', '#c8d8ff', false, true);
         this.logDamage('miss');
+        sfx('miss');
       } else {
         hit = true;
+        sfx(heavy ? 'heavy' : 'hit');
         dmg = this.calcPhysical(a, t, (heavy ? heavy.power : 1) * (crit ? 1.8 : 1) * Math.max(0.25, partial));
         this.damage(t, dmg, { big: crit || !!heavy, src: a });
       }
@@ -828,11 +849,29 @@
       a.ox = a.oy = 0;
       if (a.poisonOnHit && hit) this.spreadPoison(t);
       if (heavy && hit && t.alive) await this.knockback(t, sx, sy, heavy.knock === 'wall' ? 99 : heavy.knock, heavy.knock === 'wall' ? dmg : 0);
+      // 強打を受けると、ときどき行動順がいちばん後ろへ
+      if (heavy && hit && t.alive && !t.isObj && Math.random() < MB.HEAVY_CANCEL) this.cancelTurn(t);
       await this.wait(heavy || crit ? 420 : 260);
+    }
+
+    // 行動キャンセル：まだ動いていなければこのターンの最後へ、動いた後なら次のターンの最後へ
+    cancelTurn(t) {
+      const i = this.order.indexOf(t);
+      if (i > this.turnIdx) {
+        this.order.splice(i, 1);
+        this.order.push(t);
+      } else if (this.nextOrder) {
+        const j = this.nextOrder.indexOf(t);
+        if (j >= 0) this.nextOrder.splice(j, 1);
+        this.nextOrder.push(t);
+      }
+      this.caption(t, '行動キャンセル', 'warn', 1.5);
+      sfx('cancel');
     }
 
     // 会心の一撃のカットイン
     async critCutin(u, mood) {
+      sfx('crit');
       const q = u.quotes && u.quotes[mood];
       const line = q && q.length ? q[Math.floor(Math.random() * q.length)] : '';
       this.cutin = { u, line, t: 0, dur: 1.0 };
@@ -868,6 +907,7 @@
       if (t.guardedBy && t.guardedBy.alive && o.src && o.src.side === 'enemy') {
         amount = Math.max(1, Math.round(amount * (1 - MB.SPECIALS.scaleShield.cut)));
         this.addEffect('guard', t.px, t.py, { dur: 0.45 });
+        sfx('guardHit');
       }
       // 味方が敵や障害物に与えたダメージはスコアへ（等倍）
       if (o.src && o.src.side === 'ally' && (t.side === 'enemy' || t.isObj)) this.addScore(Math.min(amount, t.hp), t);
@@ -883,6 +923,7 @@
         t.alive = false;
         t.ap = 0;
         if (this.party.includes(t)) this.reviveHint(t);
+        sfx(this.party.includes(t) ? 'allyDown' : t.isObj ? 'wall' : 'down');
         this.addEffect('poof', t.px, t.py, { dur: 0.6 });
         this.checkEnd();
       }
@@ -932,9 +973,13 @@
       return now / max <= C.PINCH;
     }
 
+    // ダメージ数字は量に応じて大きさを変える（小さいダメージは小さく、大きいダメージは大きく）
     popup(u, text, color, big, small) {
       const top = u.py - u.s * HALF / 2 - 14 - (u.isBoss ? 12 : 0);
-      this.popups.push({ x: u.px, y: top, text, color, big: !!big, small: !!small, t: 0, dur: 1.3 });
+      const n = Number(text);
+      let size = small ? 9 : 12;
+      if (!isNaN(n)) size = clamp(Math.round(6 + Math.sqrt(n) * 1.25), 7, 18) + (big ? 2 : 0);
+      this.popups.push({ x: u.px, y: top, text, color, big: !!big, small: !!small, size, t: 0, dur: 1.3 });
     }
 
     addEffect(type, x, y, o = {}) {
@@ -971,15 +1016,18 @@
       const quote = this.quoteFor(u, sp.mood);
       this.announce(u, `${u.name}「${quote || sp.name}」`, `${u.name}「${sp.name}」`);
       this.addEffect('cast', u.px, u.py, { dur: 0.5, color: sp.color });
+      sfx('magic');
       await this.wait(500);
       if (sp.type === 'all') {
         // 最強の一撃：ためてから派手に
+        sfx('quakeCharge');
         u.shake = 1.0;
         this.addEffect('charge', u.px, u.py, { dur: 1.0, color: sp.color });
         this.quake = 1.0;
         await this.wait(1000);
       }
       const side = this.spellSide(u, sp);
+      if (sp.heal) sfx('heal');
       const apply = (t) => {
         if (sp.heal) this.heal(t, sp.full ? t.maxHp : sp.heal * rand(0.9, 1.1) + u.str * 0.3, u);
         else if (sp.physical) this.damage(t, this.calcPhysical(u, t, sp.power), { src: u });
@@ -1001,10 +1049,12 @@
         await this.wait(200);
         this.areaTargets(c.x, c.y, sp.radius, side).forEach(apply);
       } else if (sp.type === 'line') {
+        sfx('laser');
         this.addEffect('beam', u.px, u.py, { dur: 0.7, color: sp.color, ang: target.ang, len: sp.length * CELL, w: sp.width * CELL * 0.8 });
         await this.wait(150);
         this.lineTargets(u, target.ang, sp, side, true).forEach(apply);
       } else if (sp.type === 'all') {
+        sfx('quake');
         this.flashScreen = 0.5;
         this.quake = 1.2;
         this.addEffect('shock', u.px, u.py, { dur: 1.0 });
@@ -1017,9 +1067,25 @@
         ts.forEach(apply);
         await this.wait(500);
       } else if (sp.type === 'summon') {
+        sfx('summon');
         for (let i = 0; i < (sp.count || 1); i++) this.summon(u, sp.unit);
       } else if (sp.type === 'wall') {
+        sfx('wall');
         this.makeWall(target && target.alive ? target : u, u);
+      } else if (sp.type === 'cleanse') {
+        // ドクリーンレイ：両手を左右に広げ、自分の行と上下の行の毒マスを横一列すべて消す
+        sfx('clean');
+        const cy = clamp(Math.floor(u.y), 0, N - 1);
+        this.addEffect('cleanBeam', u.px, u.py, { dur: 0.9, y0: (cy - sp.rows) * CELL + TOP, y1: (cy + sp.rows + 1) * CELL + TOP });
+        await this.wait(250);
+        for (const key of [...this.poison.keys()]) {
+          const [x, y] = key.split(',').map(Number);
+          if (Math.abs(y - cy) <= sp.rows) {
+            this.poison.delete(key);
+            const p = toPx(x + 0.5, y + 0.5);
+            this.addEffect('sparkle', p.x, p.y + 4, { dur: 0.7, color: '#e0fff8' });
+          }
+        }
       }
       await this.wait(600);
       return true;
@@ -1106,6 +1172,7 @@
         this.addEffect('aim', u.px, u.py, { dur: 0.3, ang: Math.atan2(t.py - u.py, t.px - u.px), len: Math.hypot(t.px - u.px, t.py - u.py), color: '#fff0a0' });
         await this.wait(250);
         this.addEffect('arrow', u.px, u.py, { dur: 0.22, tx: t.px, ty: t.py });
+        sfx('bow');
         await this.wait(200);
         if (!t.alive) return;
         if (!crit && Math.random() < clamp(0.04 + (t.spd - u.spd) * 0.006, 0.02, 0.18)) {
@@ -1178,6 +1245,7 @@
     async scaleShield(u) {
       const sp = MB.SPECIALS.scaleShield;
       if (u.ap < 1) return;
+      sfx('guard');
       this.announce(u, `${u.name}「${sp.name}」`);
       u.ap = 0;
       this.addEffect('guardArea', u.x, u.y, { dur: 1.0, r: sp.range });
@@ -1225,6 +1293,7 @@
       const quote = this.quoteFor(u, 'special');
       this.announce(u, `${u.name}「${quote || sp.name}」`, `${u.name}「${sp.name}」`);
       u.flash = 0.4;
+      sfx('dragon');
       this.addEffect('charge', u.px, u.py, { dur: 0.9, color: '#ffe070' });
       await this.wait(800);
       this.flashScreen = 0.35;
@@ -1247,6 +1316,7 @@
     async bossRoar(u) {
       this.announce(u, `${u.name}「${MB.BOSS_ROAR.name}」`);
       u.shake = 0.8;
+      sfx('roar');
       this.addEffect('charge', u.px, u.py, { dur: 0.8, color: '#ff5050' });
       await this.wait(700);
       this.quake = 1.0;
@@ -1271,6 +1341,7 @@
       this.items[itemId]--;
       this.addScore(MB.SCORE.item, u);
       this.announce(u, `${u.name}「${it.name}」`);
+      sfx(it.revive ? 'revive' : 'item');
       if (it.heal) this.heal(target, it.heal);
       if (it.revive) this.revive(target, it.revive);
       if (it.damage) {
@@ -1469,7 +1540,7 @@
         g.lineJoin = 'round';
         g.lineWidth = 1.6; g.strokeStyle = '#000';
         g.strokeText(u.name, cx, y);
-        g.fillStyle = u.side === 'ally' ? '#ffffff' : '#ffb0b0';
+        g.fillStyle = '#ffffff';
         g.fillText(u.name, cx, y);
         const w = 18, rate = Math.max(0, Math.min(1, u.ap / u.maxAp));
         g.fillStyle = '#000';
@@ -1506,7 +1577,7 @@
         const k = p.t / p.dur;
         const bounce = k < 0.22 ? -Math.sin((k / 0.22) * Math.PI) * 9 : (k < 0.36 ? -Math.sin(((k - 0.22) / 0.14) * Math.PI) * 3 : 0);
         const alpha = k > 0.8 ? 1 - (k - 0.8) / 0.2 : 1;
-        const size = p.big ? 15 : (p.small ? 9 : 12);
+        const size = p.size || (p.big ? 15 : (p.small ? 9 : 12));
         const py = Math.max(size * 0.6, p.y + bounce);
         g.globalAlpha = alpha;
         g.font = `${size}px "DotGothic16", monospace`;
@@ -1793,6 +1864,30 @@
           g.strokeStyle = '#d0ecff';
           g.lineWidth = 1;
           g.strokeRect(p0.x + 0.5, p0.y + 0.5, p1.x - p0.x - 1, p1.y - p0.y - 1);
+          break;
+        }
+        case 'drop': {
+          // 毒のしずくが放物線で飛び散る
+          const p = Math.min(1, k);
+          const x = e.x + (e.tx - e.x) * p, y = e.y + (e.ty - e.y) * p - Math.sin(p * Math.PI) * 10;
+          g.fillStyle = '#c070f0';
+          g.fillRect(Math.round(x) - 1, Math.round(y) - 1, 3, 3);
+          g.fillStyle = '#f0c0ff';
+          g.fillRect(Math.round(x) - 1, Math.round(y) - 1, 1, 1);
+          break;
+        }
+        case 'cleanBeam': {
+          // 左右へ同時に伸びる、3行ぶんの太い浄化レーザー
+          const grow = Math.min(1, k * 3);
+          const fl = Math.random() * 0.2 + 0.8;
+          const h = e.y1 - e.y0;
+          g.globalAlpha = (1 - k) * 0.55 * fl;
+          g.fillStyle = '#9ff8e0';
+          g.fillRect(e.x - e.x * grow, e.y0, e.x * grow, h);
+          g.fillRect(e.x, e.y0, (FW - e.x) * grow, h);
+          g.globalAlpha = (1 - k) * fl;
+          g.fillStyle = '#ffffff';
+          g.fillRect(e.x - e.x * grow, e.y0 + h / 2 - 2, e.x * grow + (FW - e.x) * grow, 4);
           break;
         }
         case 'bubble': {

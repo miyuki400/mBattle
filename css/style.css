@@ -409,6 +409,9 @@ button.sub { font-size: 13px; }
 #turn-label .stage { color: #d8e0ff; }
 #turn-label .enemy { color: var(--enemy); }
 button.mini { font-size: 12px; padding: 2px 8px; white-space: nowrap; flex: none; }
+.cmd-btns { display: flex; gap: 6px; flex: none; }
+/* 味方の顔アイコンは正方形の中いっぱいに */
+.oicon.ally img { object-position: center; }
 #command-body { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-start; }
 #command-body > button { min-width: 96px; font-size: 17px; }
 #command-body .hint { width: 100%; margin: 2px 0 0; font-size: 13px; color: var(--muted); }

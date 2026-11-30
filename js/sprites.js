@@ -617,6 +617,17 @@
 
   MB.Sprites = {
     has(id) { return !!DEFS[id]; },
+    // 行動順などのアイコン：味方は前向きの顔（カットインの顔を切り抜き）、それ以外はキャラチップ
+    icon(id) {
+      const key = 'icon:' + id;
+      if (cache[key]) return cache[key];
+      const face = DEFS['face_' + id] ? this.get('face_' + id) : null;
+      if (!face) return (cache[key] = this.get(id));
+      const cv = document.createElement('canvas');
+      cv.width = 30; cv.height = 30;
+      cv.getContext('2d').drawImage(face, 5, 4, 30, 30, 0, 0, 30, 30);
+      return (cache[key] = cv);
+    },
     get(id, mode = 'normal') {
       const key = id + ':' + mode;
       if (!cache[key]) cache[key] = build(id, mode);

@@ -59,6 +59,7 @@
           <li><b>レイン</b>だけを操作します。矢印キー（WASD）か、フィールドをクリック／タップで移動。移動は半歩単位で、半歩＝行動力1（1マス＝2）。ぶつかると攻撃（行動力 4）。木や岩も壊せます。</li>
           <li>レインの特別コマンド（手動のみ）<b>竜命</b>：他の仲間のHPを全回復し、倒れた仲間も復活。残りの行動力とHP80%を失う（HPは1で止まる）／<b>鱗盾</b>：行動力をすべて使い、左右と後ろ3マスの仲間（自分も）が受ける攻撃を20%減らす（次のレインの番まで）。</li>
           <li><b>オート</b>：その行動回の残りを自動で戦う（切り札は使わない）。</li>
+          <li>効果音とBGMが鳴ります（バトル画面の「♪」ボタンでオン・オフ）。</li>
           <li>ミア・アイシャ・ジルは自動で動きます。<b>スペースキー</b>か「ポーズ」で止めて、行動中の仲間の行動力でアイテムを使えます。</li>
         </ul>
       </details>
@@ -87,7 +88,7 @@
           <div id="command-window" class="win">
             <div class="cmd-head">
               <span id="turn-label"></span>
-              <button id="speed-btn" class="mini">はやさ ×1</button>
+              <span class="cmd-btns"><button id="sound-btn" class="mini">♪ ON</button><button id="speed-btn" class="mini">はやさ ×1</button></span>
             </div>
             <div id="command-body"></div>
           </div>
@@ -106,6 +107,7 @@
 
   <script src="js/data.js"></script>
   <script src="js/sprites.js"></script>
+  <script src="js/audio.js"></script>
   <script src="js/battle.js"></script>
   <script src="js/ai.js"></script>
   <script src="js/ui.js"></script>

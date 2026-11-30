@@ -29,14 +29,20 @@
 
       this.cmdEl.onclick = (e) => {
         const btn = e.target.closest('button[data-act]');
-        if (btn && !btn.disabled) this.command(btn.dataset.act, btn.dataset.arg);
+        if (btn && !btn.disabled) { if (MB.Audio) MB.Audio.se('cursor'); this.command(btn.dataset.act, btn.dataset.arg); }
       };
+      // 音のオン・オフ
+      this.soundBtn = $('#sound-btn');
+      const showSound = () => { this.soundBtn.textContent = MB.Audio && MB.Audio.enabled ? '♪ ON' : '♪ OFF'; };
+      this.soundBtn.onclick = () => { if (!MB.Audio) return; MB.Audio.init(); MB.Audio.toggle(); showSound(); };
+      showSound();
       // どうぐ窓のボタン：AIの行動中なら自動でポーズしてから使う
       this.itemsEl.onclick = (e) => {
         const btn = e.target.closest('button[data-item]');
         if (!btn || btn.disabled || !this.battle) return;
         const b = this.battle;
         if (!b.player && !b.paused) b.togglePause();
+        if (MB.Audio) MB.Audio.se('cursor');
         this.menu = null;
         this.startItem(btn.dataset.item);
         this.cmdKey = '';
@@ -99,7 +105,8 @@
       if (key === this.orderKey) return;
       this.orderKey = key;
       this.iconCache = this.iconCache || {};
-      const icon = (id) => (this.iconCache[id] = this.iconCache[id] || MB.Sprites.get(id).toDataURL());
+      // 味方は前向きの顔、敵はキャラチップ
+      const icon = (id) => (this.iconCache[id] = this.iconCache[id] || MB.Sprites.icon(id).toDataURL());
       const cell = (u, cls) => `<span class="oicon ${u.side} ${cls} ${u.isBoss ? 'boss' : ''}" title="${esc(u.name)}"><img src="${icon(u.sprite)}" alt=""></span>`;
       const out = [];
       now.forEach((u, i) => out.push(cell(u, i === 0 && u === b.current ? 'now' : '')));

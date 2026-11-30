@@ -189,6 +189,32 @@
     return opts[0].run();
   }
 
+  // ドクリーンレイ：行ける位置のうち、自分の行と上下1行に毒マスがいちばん多い所
+  function cleanPlan(b, u) {
+    if (!affordable(u, 'cleanRay') || !b.poison.size) return null;
+    const sp = MB.SPELLS.cleanRay;
+    const rows = new Map();
+    for (const key of b.poison.keys()) { const y = Number(key.split(',')[1]); rows.set(y, (rows.get(y) || 0) + 1); }
+    let best = null;
+    for (const n of b.reachable(u, Math.max(0, Math.floor(u.ap - sp.ap)))) {
+      const cy = Math.floor(center(n.hx, n.hy, u.s).y);
+      let cnt = 0;
+      for (let y = cy - sp.rows; y <= cy + sp.rows; y++) cnt += rows.get(y) || 0;
+      const score = cnt * 3 - n.d * 0.3;
+      if (!best || score > best.score) best = { hx: n.hx, hy: n.hy, cnt, score };
+    }
+    return best;
+  }
+
+  async function doClean(b, u, plan) {
+    if (plan.hx !== u.hx || plan.hy !== u.hy) {
+      const c = center(plan.hx, plan.hy, u.s);
+      await b.moveTo(u, c.x, c.y, { attack: false, budget: Math.floor(u.ap - MB.SPELLS.cleanRay.ap) });
+    }
+    if (!affordable(u, 'cleanRay')) return false;
+    return b.cast(u, 'cleanRay');
+  }
+
   const summonsOf = (b, u, unitId) => b.units.filter((o) => o.alive && o.summoner === u && o.id === unitId).length;
 
   // ---------------- 弓 ----------------
@@ -330,6 +356,9 @@
       async act(b, u, s) {
         const foes = b.opponentsOf(u);
         if (!foes.length) return false;
+        // 毒マスがたくさんある行があれば、まずドクリーンレイで掃除
+        const cp = !u._cleaned ? cleanPlan(b, u) : null;
+        if (cp && cp.cnt >= 3) { u._cleaned = true; if (await doClean(b, u, cp)) return true; }
         if (affordable(u, 'brightRay')) {
           // 細いレーザー（強い）と太いレーザー（広い）を比べて、多く巻き込める方
           const thin = bestLinePlan(b, u, MB.SPELLS.brightRay);
@@ -340,6 +369,7 @@
             if (await measureAndFire(b, u, id, plan)) return true;
           }
         }
+        if (cp && cp.cnt >= 2 && !u._cleaned) { u._cleaned = true; if (await doClean(b, u, cleanPlan(b, u) || cp)) return true; }
         if (affordable(u, 'sylph') && summonsOf(b, u, 'sylph') < MB.SPELLS.sylph.max && foes.length >= 3 && chance(0.3) && !u._summoned) {
           u._summoned = true;
           await b.cast(u, 'sylph');
@@ -595,7 +625,7 @@
       const reserve = chance(0.55) ? Math.round(u.maxAp * rand(0, P.vague * scale)) : 0;
       u._justHit = false; u._backed = false; u._target = null;
       u._healed = false; u._walled = false;
-      u._quaked = false; u._rayed = false; u._summoned = false; u._healCount = 0; u._wallCount = 0;
+      u._quaked = false; u._rayed = false; u._summoned = false; u._healCount = 0; u._wallCount = 0; u._cleaned = false;
       await b.wait(rand(180, 380));   // 考えている間
       let guard = 0;
       while (u.alive && !b.over && u.ap > Math.max(reserve, 0.5) && guard++ < 14) {

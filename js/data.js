@@ -34,6 +34,8 @@ MB.SPELLS = {
   // ブライトレイは2種類（同じ名前）：細くて強い / 太くて範囲が広い
   brightRay: { name: 'ブライトレイ',     type: 'line',   target: 'enemy', length: 8, width: 1, power: 1.5, ap: 10, color: '#fff27a', mood: 'attack' },
   brightRayWide: { name: 'ブライトレイ', type: 'line',   target: 'enemy', length: 8, width: 2, power: 0.8, ap: 10, color: '#fff8b0', mood: 'attack' },
+  // ドクリーンレイ：両手を広げて左右へ。自分のいる行と上下1行（計3行）の毒マスを横一列ぜんぶ消す
+  cleanRay:  { name: 'ドクリーンレイ',   type: 'cleanse', target: 'ally', rows: 1, ap: 8, color: '#c0fff0', mood: 'clean' },
   sylph:     { name: '精霊召喚',         type: 'summon', target: 'ally',  unit: 'sylph', count: 1, max: 1, ap: 14, color: '#a0f0ff', mood: 'support' },
   shield:    { name: 'シールド',         type: 'wall',   target: 'ally',  ap: 6,  color: '#c8c8d8', mood: 'support' },
   flare:     { name: 'フレア',           type: 'single', target: 'enemy', range: 4, power: 1.0, ap: 8,  color: '#ff7a30', mood: 'attack' },
@@ -62,6 +64,9 @@ MB.SPECIALS = {
 // ボスの「雄叫び」：HPが半分を切った最初の行動で1回だけ。味方全体を2マス後方へ
 MB.BOSS_ROAR = { name: '雄叫び', push: 4 };
 
+// 強打を受けた相手は、この確率で行動順がいちばん後ろへ（行動キャンセル）
+MB.HEAVY_CANCEL = 0.5;
+
 // 通常攻撃のときに、ときどき出るセリフ（味方だけ）
 MB.ATTACK_QUOTE_CHANCE = 0.15;
 
@@ -79,8 +84,8 @@ MB.PARTY = [
   { id: 'rain',  name: 'レイン',   job: '主人公',       hp: 150, ap: 32, str: 28, def: 16, spd: 14, spells: [],                          ai: 'player',  sprite: 'rain',  verb: '切りつけた', isHero: true,
     crit: 0.15, quotes: { attack: ['うりゃー！', 'くらえっ！', 'これで終わりだ！'], special: ['うおおおおっ！', 'まだだ…まだ終わらない！'], revive: ['いのちのはねがまだある！'] } },
     // （thanks / guard は仲間からレインへのお礼）
-  { id: 'mia',   name: 'ミア',     job: '攻撃呪文の達人', hp: 85,  ap: 24, str: 11, def: 8,  spd: 13, spells: ['brightRay', 'brightRayWide', 'sylph', 'shield'], ai: 'sage',    sprite: 'mia',   verb: '杖で叩いた',
-    crit: 0.03, quotes: { attack: ['うちぬけー！', 'いっけー！', 'まとめて吹き飛べ！'], support: ['おねがい、力を貸して！', 'ここは通さないよ！'], revive: ['いのちのはねがあるよ！'],
+  { id: 'mia',   name: 'ミア',     job: '攻撃呪文の達人', hp: 85,  ap: 24, str: 11, def: 8,  spd: 13, spells: ['brightRay', 'brightRayWide', 'cleanRay', 'sylph', 'shield'], ai: 'sage',    sprite: 'mia',   verb: '杖で叩いた',
+    crit: 0.03, quotes: { attack: ['うちぬけー！', 'いっけー！', 'まとめて吹き飛べ！'], support: ['おねがい、力を貸して！', 'ここは通さないよ！'], revive: ['いのちのはねがあるよ！'], clean: ['きれいにしちゃえ！', 'どくどく、ばいばーい！'],
       thanks: ['死ぬところだったわ', 'レイン、ありがとう！'], guard: ['ありがとう', '助かる！'] } },
   { id: 'aisha', name: 'アイシャ', job: '剣と回復',     hp: 110, ap: 30, str: 22, def: 13, spd: 15, spells: ['heal', 'fullHeal'],          ai: 'paladin', sprite: 'aisha', verb: '斬りかかった',
     heavy: [{ name: '強打', chance: 0.2, power: 1.4, knock: 2 }],
@@ -149,7 +154,7 @@ MB.STAGES = [
 
 // 毒マス：上を半歩通るごとにダメージ（敵も味方も）。
 //  tiles … 各フェーズに最初からある毒マスの数 / ttl … 毒玉が作った毒マスが消えるまでのターン数
-MB.POISON = { damage: 7, tiles: [2, 4, 4], ttl: 3, spread: 2 };
+MB.POISON = { damage: 7, tiles: [2, 4, 4], ttl: 3, spread: 6, radius: 2 };   // 毒玉は当たると半径2マスに6マスほど飛び散らせる
 
 // スコア：敵や障害物に与えたダメージ・味方の回復量は等倍。切り札は100、アイテムは一律30
 MB.SCORE = { special: 100, item: 30 };
