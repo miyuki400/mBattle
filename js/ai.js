@@ -542,14 +542,50 @@
   };
 
   MB.AI = {
-    // 主人公の「オート」：その行動回の残りを自動で（特別コマンドは使わない）
+    // 主人公の「オート」：攻撃したあと、仲間を守れる位置へ動いて鱗盾でターンを終える
+    //  ・まず「鱗盾で何人守れるか」が最大になる位置を探す（左右と後ろ3マス）
+    //  ・その位置まで戻れて、鱗盾に1残る分だけを残して、そのぶん攻撃する
     async autoTurn(b, u) {
       u._target = null;
+      const guardPlan = () => {
+        const mates = b.matesOf(u);
+        let best = null;
+        for (const n of b.reachable(u, Math.max(0, Math.floor(u.ap) - 1))) {
+          const p = center(n.hx, n.hy, u.s);
+          let score = 0;
+          for (const m of mates) {
+            const back = m === u ? 0 : m.y - p.y;
+            if (m === u || (Math.abs(m.x - p.x) <= MB.SPECIALS.scaleShield.range + 0.01 && back >= -0.01 && back <= MB.SPECIALS.scaleShield.range + 0.01)) {
+              score += m === u ? 1 : 1.5 + (1 - m.hpRate);
+            }
+          }
+          score -= n.d * 0.08;
+          if (!best || score > best.score) best = { hx: n.hx, hy: n.hy, d: n.d, score };
+        }
+        return best;
+      };
       let guard = 0;
       while (u.alive && !b.over && u.ap >= 1 && guard++ < 14) {
-        const cont = await PERSONALITY.brute.act(b, u, { reserve: 0, step: guard });
-        if (!cont) break;
+        const plan = guardPlan();
+        const foes = b.opponentsOf(u);
+        if (!foes.length || !plan) break;
+        const t = chooseTarget(b, u, 0.3);
+        // 攻撃した後、守る位置まで戻る歩数（だいたい）
+        const back = Math.max(Math.abs(t.hx - plan.hx), Math.abs(t.hy - plan.hy));
+        const need = gap(u, t) + C.ATTACK_AP + back + 1;
+        if (u.ap < need) break;
+        const r = await b.moveTo(u, t.x, t.y, { budget: Math.floor(u.ap - back - 1) });
+        if (r !== 'attacked') break;
         await b.wait(80);
+      }
+      // 守る位置へ移動して鱗盾
+      if (u.alive && !b.over && u.ap >= 1) {
+        const plan = guardPlan();
+        if (plan && (plan.hx !== u.hx || plan.hy !== u.hy)) {
+          const p = center(plan.hx, plan.hy, u.s);
+          await b.moveTo(u, p.x, p.y, { attack: false, budget: Math.floor(u.ap) - 1 });
+        }
+        if (u.ap >= 1 && !b.over) await b.special(u, 'scaleShield');
       }
     },
 

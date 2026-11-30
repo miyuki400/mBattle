@@ -13,6 +13,7 @@
     constructor(onExit) {
       this.onExit = onExit;
       this.scoreEl = $('#score-line');
+      this.orderEl = $('#turn-order');
       this.scoreKey = '';
       this.partyEl = $('#party-bar');
       this.itemsEl = $('#item-list-b');
@@ -71,6 +72,7 @@
       this.statusKey = '';
       this.resultEl.hidden = true;
       this.scoreKey = '';
+      this.orderKey = '';
       this.speedBtn.textContent = 'はやさ ×' + battle.speed;
     }
 
@@ -82,7 +84,24 @@
       this.renderStatus(b);
       this.renderCommands(b);
       this.renderScore(b);
+      this.renderOrder(b);
       this.pauseEl.hidden = !b.paused;
+    }
+
+    // 行動順：このターンに動く順にアイコンを並べる（行動済みはうすく、行動中は大きく）
+    renderOrder(b) {
+      const order = (b.order || []).filter((u) => !u.isObj);
+      const key = order.map((u) => `${u.uid}:${u.alive ? 1 : 0}`).join(',') + '|' + b.turnIdx + '|' + (b.current ? b.current.uid : '-') + '|' + b.round + '|' + b.stage;
+      if (key === this.orderKey) return;
+      this.orderKey = key;
+      this.iconCache = this.iconCache || {};
+      const icon = (id) => (this.iconCache[id] = this.iconCache[id] || MB.Sprites.get(id).toDataURL());
+      const items = order.map((u, i) => {
+        if (!u.alive) return '';
+        const state = u === b.current ? 'now' : i < b.turnIdx ? 'done' : 'next';
+        return `<span class="oicon ${u.side} ${state} ${u.isBoss ? 'boss' : ''}" title="${esc(u.name)}"><img src="${icon(u.sprite)}" alt=""></span>`;
+      }).join('');
+      this.orderEl.innerHTML = order.length ? `<span class="olabel">行動順</span>${items}` : '';
     }
 
     // スコア（右上）と加算の小さな表示
@@ -150,7 +169,7 @@
         (cur ? `<span class="${cur.side === 'enemy' ? 'enemy' : ''}">${esc(cur.name)} の行動</span>` : '');
 
       const btn = (act, label, opts = {}) =>
-        `<button data-act="${act}" ${opts.arg != null ? `data-arg="${opts.arg}"` : ''} ${opts.disabled ? 'disabled' : ''}>${label}</button>`;
+        `<button data-act="${act}" ${opts.arg != null ? `data-arg="${opts.arg}"` : ''} ${opts.title ? `title="${opts.title}"` : ''} ${opts.disabled ? 'disabled' : ''}>${label}</button>`;
       let html = '';
       if (state === 'over') {
         html = '';
@@ -165,9 +184,7 @@
         const lowAp = u.ap < C.ATTACK_AP * 1.5;
         const sp = (id, glow) => `<button data-act="special" data-arg="${id}" class="special ${glow ? 'pinch' : ''}" title="${MB.SPECIALS[id].desc}" ${u.ap < 1 ? 'disabled' : ''}>${MB.SPECIALS[id].name}</button>`;
         html = sp('dragonLife', pinch) + sp('scaleShield', lowAp) +
-          btn('auto', 'オート') +
-          btn('item', 'どうぐ', { disabled: !b.canUseItem() }) +
-          btn('wait', 'たいき') +
+          btn('auto', 'オート', { title: '攻撃してから仲間を守る位置へ動き、鱗盾で終える' }) +
           (pinch ? '<p class="hint pinch-text">ピンチ！ 竜命で全員回復</p>' : '') +
           (lowAp && u.ap >= 1 ? '<p class="hint pinch-text">鱗盾で仲間を守ろう</p>' : '') +
           `<p class="hint">移動：矢印キー／クリック　攻撃：ぶつかる</p>`;

@@ -99,6 +99,8 @@
       this.mouse = { x: 0, y: 0, inside: false };   // マス単位
       this.round = 0;
       this.stage = 0;
+      this.order = [];
+      this.turnIdx = 0;
       this.time = 0;
       this.quake = 0;
       this.banner = null;
@@ -473,7 +475,10 @@
           .map((u) => ({ u, k: u.spd + rand(0, 6) }))
           .sort((a, b) => b.k - a.k)
           .map((o) => o.u);
-        for (const u of order) {
+        this.order = order;        // 行動順（画面上部に並べる）
+        for (let oi = 0; oi < order.length; oi++) {
+          const u = order[oi];
+          this.turnIdx = oi;
           if (this.over) break;
           if (!u.alive) continue;
           this.current = u;
@@ -1158,6 +1163,7 @@
     // 鱗盾：行動力をすべて使い、まわりの仲間（自分も）を次の自分の番まで守る
     async scaleShield(u) {
       const sp = MB.SPECIALS.scaleShield;
+      if (u.ap < 1) return;
       this.announce(u, `${u.name}「${sp.name}」`);
       u.ap = 0;
       this.addEffect('guardArea', u.x, u.y, { dur: 1.0, r: sp.range });
@@ -1443,20 +1449,21 @@
       // 行動中：頭の上に名前と行動力ゲージ
       if (u === this.current) {
         const y = bottom - h - 4;
-        g.font = '6px "DotGothic16", monospace';
+        g.font = '5px "DotGothic16", monospace';
         g.textAlign = 'center';
         g.textBaseline = 'alphabetic';
         g.lineJoin = 'round';
-        g.lineWidth = 2; g.strokeStyle = '#000';
+        g.lineWidth = 1.6; g.strokeStyle = '#000';
         g.strokeText(u.name, cx, y);
         g.fillStyle = u.side === 'ally' ? '#ffffff' : '#ffb0b0';
         g.fillText(u.name, cx, y);
         const w = 18, rate = Math.max(0, Math.min(1, u.ap / u.maxAp));
         g.fillStyle = '#000';
         g.fillRect(cx - w / 2 - 0.5, y + 1.5, w + 1, 3);
-        g.fillStyle = '#3a4a80';
+        // 行動力ゲージはHPゲージと混ざらないよう白一色
+        g.fillStyle = '#4a4a52';
         g.fillRect(cx - w / 2, y + 2, w, 2);
-        g.fillStyle = u.side === 'ally' ? '#6fd0ff' : '#ff9090';
+        g.fillStyle = '#f0f0f0';
         g.fillRect(cx - w / 2, y + 2, w * rate, 2);
       }
     }
