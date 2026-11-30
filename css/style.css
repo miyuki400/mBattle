@@ -192,7 +192,7 @@ button.sub { font-size: 13px; }
 }
 #field {
   display: block;
-  height: clamp(380px, calc(100vh - 140px), 736px);
+  height: clamp(380px, calc(100vh - 60px), 736px);
   width: auto;
   aspect-ratio: 22 / 23;
   image-rendering: pixelated;
@@ -298,6 +298,24 @@ button.sub { font-size: 13px; }
 .danger { color: var(--danger); }
 .lose-t { color: var(--danger); }
 
+#score-line {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 0 6px 6px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.2);
+  font-size: 15px;
+  color: #d8e0ff;
+}
+#score-line b { font-weight: normal; font-size: 20px; color: var(--accent); }
+#score-line .pops { flex: 1; position: relative; height: 1em; }
+#score-line .pops i { position: absolute; left: 0; font-style: normal; font-size: 13px; color: #9fe0ff; white-space: nowrap; }
+#score-line .pops i + i { left: 3.4em; }
+#score-line .hi { font-size: 12px; color: var(--muted); }
+.title-bar .hi { color: var(--accent); font-size: 14px; margin-top: 2px; }
+.newrec { color: #ffe060; animation: blink 0.6s steps(2) infinite; }
+
 #item-summary {
   margin-top: 6px;
   padding-top: 6px;
@@ -323,7 +341,7 @@ button.sub { font-size: 13px; }
 #turn-label { font-size: 15px; color: var(--accent); min-height: 1.2em; display: flex; flex-wrap: wrap; gap: 4px 12px; }
 #turn-label .stage { color: #d8e0ff; }
 #turn-label .enemy { color: var(--enemy); }
-button.mini { font-size: 12px; padding: 2px 8px; }
+button.mini { font-size: 12px; padding: 2px 8px; white-space: nowrap; flex: none; }
 #command-body { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-start; }
 #command-body > button { min-width: 96px; font-size: 17px; }
 #command-body .hint { width: 100%; margin: 2px 0 0; font-size: 13px; color: var(--muted); }

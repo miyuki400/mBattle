@@ -1,8 +1,8 @@
 // =============================================================
 // mBattle - バトル画面のUI
-//  ・行動テキストはキャラの頭上（battle.js）。左下に直近3行のログ
+//  ・行動テキストはキャラの頭上（battle.js）
 //  ・ステータス枠（HPゲージ）とコマンド枠
-//  ・試合の合間と最終結果の表示
+//  ・フェーズの合間と最終結果の表示。スコアとハイスコア
 // =============================================================
 (function () {
   const C = MB.CONST;
@@ -12,8 +12,8 @@
   class BattleUI {
     constructor(onExit) {
       this.onExit = onExit;
-      this.logEl = $('#log');
-      this.logKey = '';
+      this.scoreEl = $('#score-line');
+      this.scoreKey = '';
       this.statusEl = $('#status-list');
       this.itemsEl = $('#item-summary');
       this.cmdEl = $('#command-body');
@@ -58,7 +58,7 @@
       this.cmdKey = '';
       this.statusKey = '';
       this.resultEl.hidden = true;
-      this.logKey = '';
+      this.scoreKey = '';
       this.speedBtn.textContent = 'はやさ ×' + battle.speed;
     }
 
@@ -69,26 +69,19 @@
     update(b) {
       this.renderStatus(b);
       this.renderCommands(b);
-      this.renderLog(b);
+      this.renderScore(b);
       this.pauseEl.hidden = !b.paused;
     }
 
-    // 左下のログ（上が最新・3行）
-    renderLog(b) {
-      const key = b.logVer + ':' + b.log.length;
-      if (key === this.logKey) return;
-      this.logKey = key;
-      const fmt = (e) => {
-        const avg = (a) => Math.round(a.reduce((x, y) => x + y, 0) / a.length);
-        const parts = [];
-        if (e.dmg.length === 1) parts.push(`${e.dmg[0]}ダメージ`);
-        else if (e.dmg.length > 1) parts.push(`約${avg(e.dmg)}ダメージ`);
-        if (e.heal.length === 1) parts.push(`${e.heal[0]}回復`);
-        else if (e.heal.length > 1) parts.push(`約${avg(e.heal)}回復`);
-        if (!parts.length && e.miss) parts.push('ミス');
-        return `<div class="${e.side === 'enemy' ? 'enemy' : 'ally'}"><span>${esc(e.text)}</span><b>${parts.join('・')}</b></div>`;
-      };
-      this.logEl.innerHTML = b.log.slice(-3).reverse().map(fmt).join('');
+    // スコア（右上）と加算の小さな表示
+    renderScore(b) {
+      const fx = b.scoreFx.map((f) => `${f.n}:${Math.floor(f.t * 10)}`).join(',');
+      const key = b.score + '|' + fx;
+      if (key === this.scoreKey) return;
+      this.scoreKey = key;
+      const hi = Math.max(MB.HighScore.get(), b.score);
+      const pops = b.scoreFx.map((f) => `<i style="opacity:${Math.max(0, 1 - f.t / 1.2)};transform:translateY(${-f.t * 14}px)">+${f.n}</i>`).join('');
+      this.scoreEl.innerHTML = `<span>SCORE <b>${b.score}</b></span><span class="pops">${pops}</span><span class="hi">HI ${hi}</span>`;
     }
 
     // HPゲージ（行動力は数字で小さく）
@@ -172,7 +165,7 @@
         const it = MB.ITEMS[id];
         const dis = !b.canUseItem() || (it.target === 'dead' && !b.party.some((u) => !u.alive));
         return `<button data-act="use" data-arg="${id}" ${dis ? 'disabled' : ''}><span>${esc(it.name)}<small class="desc">${esc(it.desc)}</small></span><small>×${b.items[id]}</small></button>`;
-      }).join('') + `</div><p class="hint">使うと行動中のキャラの行動力を ${C.ITEM_AP} 消費。3試合の間、補充はありません</p>`;
+      }).join('') + `</div><p class="hint">使うと行動中のキャラの行動力を ${C.ITEM_AP} 消費。3フェーズの間、補充はありません</p>`;
     }
 
     // ---------- コマンド ----------
@@ -234,13 +227,13 @@
       return b.party.map((u) => `${esc(u.name)} ${u.alive ? `${u.hp}/${u.maxHp}` : '<span class="lose-t">たおれた</span>'}`).join('　');
     }
 
-    // 試合の合間：次へ進むボタンを押すまで待つ
+    // フェーズの合間：次へ進むボタンを押すまで待つ
     showStageClear(b) {
       return new Promise((resolve) => {
         const st = MB.STAGES[b.stage];
-        this.openResult(`${st.title} しょうり！`, 'win-t',
-          `HPとアイテムはそのまま次の試合へ持ち越し<br><small>${this.partyLine(b)}</small>`,
-          'つぎの試合へ', () => {
+        this.openResult(`${st.title} 突破！`, 'win-t',
+          `SCORE ${b.score}<br>HPとアイテムはそのまま次のフェーズへ持ち越し<br><small>${this.partyLine(b)}</small>`,
+          'つぎのフェーズへ', () => {
             this.resultEl.hidden = true;
             resolve();
           });
@@ -248,13 +241,32 @@
     }
 
     showResult(kind, b) {
+      const prev = MB.HighScore.get();
+      const best = MB.HighScore.save(b.score);
+      const rec = b.score > prev ? '<br><span class="newrec">ハイスコア更新！</span>' : '';
+      const scoreLine = `SCORE <b>${b.score}</b>　HI ${best}${rec}`;
       if (kind === 'champion') {
-        this.openResult('闘技場制覇！', 'win-t', `― バトルエンド ―<br><small>${this.partyLine(b)}</small>`, '編成画面にもどる', this.onExit);
+        this.openResult('全フェーズ突破！', 'win-t', `${scoreLine}<br>― バトルエンド ―<br><small>${this.partyLine(b)}</small>`, '編成画面にもどる', this.onExit);
       } else {
-        this.openResult('ぜんめつ……', 'lose-t', `${esc(MB.STAGES[b.stage].title)}で敗退<br>― バトルエンド ―`, '編成画面にもどる', this.onExit);
+        this.openResult('ぜんめつ……', 'lose-t', `${scoreLine}<br>${esc(MB.STAGES[b.stage].title)}で力尽きた<br>― バトルエンド ―`, '編成画面にもどる', this.onExit);
       }
     }
   }
 
   MB.BattleUI = BattleUI;
+
+  // ハイスコア（このブラウザに保存。保存できない環境ではその場かぎり）
+  let memoryHigh = 0;
+  MB.HighScore = {
+    KEY: 'mbattle.highscore.v1',
+    get() {
+      try { return Math.max(memoryHigh, Number(localStorage.getItem(this.KEY)) || 0); } catch (e) { return memoryHigh; }
+    },
+    save(score) {
+      const best = Math.max(this.get(), score);
+      memoryHigh = best;
+      try { localStorage.setItem(this.KEY, String(best)); } catch (e) { /* noop */ }
+      return best;
+    },
+  };
 })();

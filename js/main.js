@@ -11,6 +11,7 @@
     battle = null;
     $('#battle-screen').hidden = true;
     $('#setup-screen').hidden = false;
+    $('#setup-hi').textContent = `ハイスコア ${MB.HighScore.get()}`;
     window.scrollTo(0, 0);
   });
 

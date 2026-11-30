@@ -30,6 +30,7 @@ MB.CONST = {
 // mood: セリフの種類（heal=回復 / attack=攻撃 / support=補助）
 MB.SPELLS = {
   heal:      { name: 'ヒール',           type: 'single', target: 'ally',  range: 5, heal: 32, ap: 6,  color: '#7dffa0', mood: 'heal' },
+  fullHeal:  { name: 'フルヒール',       type: 'single', target: 'ally',  range: 5, heal: 9999, full: true, ap: 10, color: '#b0ffd0', mood: 'heal' },
   brightRay: { name: 'ブライトレイ',     type: 'line',   target: 'enemy', length: 8, width: 1, power: 1.0, ap: 10, color: '#fff27a', mood: 'attack' },
   sylph:     { name: '精霊召喚',         type: 'summon', target: 'ally',  unit: 'sylph', count: 1, max: 1, ap: 14, color: '#a0f0ff', mood: 'support' },
   shield:    { name: 'シールド',         type: 'wall',   target: 'ally',  ap: 6,  color: '#c8c8d8', mood: 'support' },
@@ -40,7 +41,7 @@ MB.SPELLS = {
   darkHeal:  { name: 'ダークヒール',     type: 'single', target: 'ally',  range: 5, heal: 26, ap: 6, color: '#a0ffb0' },
   stoneWall: { name: 'ストーンウォール', type: 'wall',   target: 'ally',  ap: 6, color: '#c8b8a0' },
   // ボス用
-  quake:     { name: 'グランドクエイク', type: 'all',    target: 'enemy', power: 0.54, ap: 12, color: '#ffb040' },
+  quake:     { name: 'グランドクエイク', type: 'all',    target: 'enemy', power: 0.65, ap: 12, color: '#ffb040' },
   deathRay:  { name: 'デスレイ',         type: 'line',   target: 'enemy', length: 9, width: 1.2, power: 1.1, ap: 10, color: '#ff4060' },
   imps:      { name: '魔獣召喚',         type: 'summon', target: 'ally',  unit: 'imp', count: 2, max: 2, ap: 10, color: '#ff80c0' },
 };
@@ -52,7 +53,7 @@ MB.ENEMY_BOW = { name: '弓', range: 6, ap: 5, power: 0.8, double: 0.12 };
 // 主人公の特別コマンド（手動のみの切り札。HPは1で止まる）
 MB.SPECIALS = {
   roar:     { name: '咆哮', desc: '敵全体を2マス後方へ吹き飛ばす', push: 4, hpCost: 0.3 },
-  dragonLife: { name: '竜命', desc: '他の仲間のHPを全回復する', hpCost: 0.3 },
+  dragonLife: { name: '竜命', desc: '他の仲間のHPを全回復し、倒れた仲間も復活させる', hpCost: 0.3 },
 };
 // ボスの「雄叫び」：HPが半分を切った最初の行動で1回だけ。味方全体を2マス後方へ
 MB.BOSS_ROAR = { name: '雄叫び', push: 4 };
@@ -74,24 +75,24 @@ MB.PARTY = [
     crit: 0.03, quotes: { attack: ['うちぬけー！', 'いっけー！', 'まとめて吹き飛べ！'], support: ['おねがい、力を貸して！', 'ここは通さないよ！'] } },
   { id: 'aisha', name: 'アイシャ', job: '剣と回復',     hp: 110, ap: 24, str: 21, def: 13, spd: 15, spells: ['flare', 'heal', 'shield'],   ai: 'paladin', sprite: 'aisha', verb: '斬りかかった',
     crit: 0.05, quotes: { attack: ['えいっ！', '燃えちゃえ！'], heal: ['だいじょうぶかな', 'いま治すね'], support: ['ここで食い止める！'] } },
-  { id: 'jill',  name: 'ジル',     job: '弓と回復',     hp: 95,  ap: 32, str: 19, def: 10, spd: 18, spells: ['heal'],                      ai: 'archer',  sprite: 'jill',  verb: '短剣で突いた', bow: 'ally',
+  { id: 'jill',  name: 'ジル',     job: '弓と回復',     hp: 95,  ap: 32, str: 19, def: 10, spd: 18, spells: ['heal', 'fullHeal'],          ai: 'archer',  sprite: 'jill',  verb: '短剣で突いた', bow: 'ally',
     crit: 0.1, quotes: { attack: ['これでどう？', 'ねらい撃ち！'], heal: ['がんばって！', 'もう少しよ！', 'まかせて！'] } },
 ];
 
-// 敵（counts = [第１試合, 第２試合, 最終試合] の出現数）
+// 敵（counts = [フェーズ１, フェーズ２, フェーズ３] の出現数）
 MB.ENEMY_TYPES = [
-  { id: 'slime',    name: 'スライム',     hp: 45, ap: 14, str: 13, def: 6,  spd: 6,  spells: [], ai: 'wanderer',  sprite: 'slime',    verb: '体当たりした',   counts: [2, 1, 0] },
-  { id: 'goblin',   name: 'ゴブリン',     hp: 60, ap: 18, str: 16, def: 10, spd: 12, spells: [], ai: 'hitAndRun', sprite: 'goblin',   verb: '襲い掛かった',   counts: [1, 1, 1] },
-  { id: 'shaman',   name: 'ロックシャーマン', hp: 52, ap: 18, str: 10, def: 9, spd: 11, spells: ['stoneWall'], ai: 'mason', sprite: 'shaman', verb: '石で殴った', counts: [1, 0, 1] },
-  { id: 'bat',      name: 'ナイトバット', hp: 36, ap: 26, str: 11, def: 5,  spd: 22, spells: [], ai: 'erratic',   sprite: 'bat',      verb: '噛みついた',     counts: [0, 1, 0] },
-  { id: 'archerG',  name: 'ゴブリンアーチャー', hp: 50, ap: 22, str: 15, def: 8, spd: 14, spells: [], ai: 'archer', sprite: 'goblinArcher', verb: '短剣で刺した', bow: 'enemy', counts: [0, 1, 1] },
-  { id: 'skeleton', name: 'スケルトン',   hp: 85, ap: 16, str: 20, def: 14, spd: 9,  spells: [], ai: 'brute',     sprite: 'skeleton', verb: '切りつけた',     counts: [0, 1, 1],
+  { id: 'slime',    name: 'スライム',     hp: 45, ap: 14, str: 13, def: 6,  spd: 6,  spells: [], ai: 'wanderer',  sprite: 'slime',    verb: '体当たりした',   counts: [3, 2, 0] },
+  { id: 'goblin',   name: 'ゴブリン',     hp: 60, ap: 18, str: 16, def: 10, spd: 12, spells: [], ai: 'hitAndRun', sprite: 'goblin',   verb: '襲い掛かった',   counts: [2, 2, 2] },
+  { id: 'shaman',   name: 'ロックシャーマン', hp: 52, ap: 18, str: 10, def: 9, spd: 11, spells: ['stoneWall'], ai: 'mason', sprite: 'shaman', verb: '石で殴った', counts: [1, 1, 1] },
+  { id: 'bat',      name: 'ナイトバット', hp: 36, ap: 26, str: 11, def: 5,  spd: 22, spells: [], ai: 'erratic',   sprite: 'bat',      verb: '噛みついた',     counts: [0, 2, 0] },
+  { id: 'archerG',  name: 'ゴブリンアーチャー', hp: 50, ap: 22, str: 15, def: 8, spd: 14, spells: [], ai: 'archer', sprite: 'goblinArcher', verb: '短剣で刺した', bow: 'enemy', counts: [0, 1, 2] },
+  { id: 'skeleton', name: 'スケルトン',   hp: 85, ap: 16, str: 20, def: 14, spd: 9,  spells: [], ai: 'brute',     sprite: 'skeleton', verb: '切りつけた',     counts: [0, 1, 2],
     heavy: [{ name: '強打', chance: 0.3, power: 1.5, knock: 2 }] },
   { id: 'darkmage', name: 'ダークメイジ', hp: 55, ap: 20, str: 10, def: 8,  spd: 13, spells: ['darkFire', 'darkRay'], ai: 'caster', sprite: 'darkmage', verb: '杖で叩いた', counts: [0, 1, 1] },
   { id: 'priest',   name: 'ダークプリースト', hp: 60, ap: 20, str: 11, def: 9, spd: 10, spells: ['darkHeal'], ai: 'healer', sprite: 'darkpriest', verb: '杖で叩いた', counts: [0, 1, 1] },
 ];
 
-// 最終試合のボス（2×2マス）
+// フェーズ３のボス（2×2マス）
 //  強打：1マス吹き飛ばす / 豪打：何かにぶつかるまで吹き飛ばす
 //  HPが半分を切ると、最初の行動で「雄叫び」。その後「デスレイ」「魔獣召喚」で必死にあがく
 MB.BOSS = {
@@ -116,7 +117,7 @@ MB.OBJECTS = {
   rock:  { id: 'rock', name: '岩', hp: 30, ap: 0, str: 0, def: 6, spd: 0, sprite: 'rock' },
 };
 
-// アイテム（3試合の間、補充されない）
+// アイテム（3フェーズの間、補充されない）
 // target: ally(生存中の味方) / dead(倒れた味方) / point(地点) / wall(行動中のキャラの目の前に岩)
 MB.ITEMS = {
   potion:   { name: 'ポーション',       target: 'ally',  heal: 40,  desc: 'HPを40回復', count: 4 },
@@ -126,12 +127,15 @@ MB.ITEMS = {
   stone:    { name: 'シールドストーン', target: 'wall',  desc: '目の前に岩を作る', count: 2 },
 };
 
-// 闘技場：各試合の木の数と地面
+// 旅の途中の遭遇戦：3つのフェーズを勝ち抜く。各フェーズの木の数と地面
 MB.STAGES = [
-  { title: '第１試合', trees: 3, ground: 'grass' },
-  { title: '第２試合', trees: 4, ground: 'dirt' },
-  { title: '最終試合', trees: 2, ground: 'stone', boss: true },
+  { title: 'フェーズ１', short: 'P1', trees: 3, ground: 'grass' },
+  { title: 'フェーズ２', short: 'P2', trees: 4, ground: 'dirt' },
+  { title: 'フェーズ３', short: 'P3', trees: 2, ground: 'stone', boss: true },
 ];
+
+// スコア：敵や障害物に与えたダメージ・味方の回復量は等倍。切り札は100、アイテムは一律30
+MB.SCORE = { special: 100, item: 30 };
 
 MB.STAT_LIMITS = {
   hp: [1, 999], ap: [4, 99], str: [1, 99], def: [1, 99], spd: [1, 99],

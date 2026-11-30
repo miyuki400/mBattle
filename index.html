@@ -15,18 +15,19 @@
     <section id="setup-screen">
       <header class="title-bar win">
         <h1>mBattle</h1>
-        <p>闘技場 ― 3試合を勝ち抜け。編成を決めて「闘技場へ」</p>
+        <p>旅の途中 ― 3つのフェーズを勝ち抜け。編成を決めて「出発！」</p>
+        <p id="setup-hi" class="hi"></p>
       </header>
 
       <h2 class="sec">みかた</h2>
       <div id="party-list" class="cards"></div>
 
-      <h2 class="sec">てき <small>（試合ごとの出現数）</small></h2>
+      <h2 class="sec">てき <small>（フェーズごとの出現数）</small></h2>
       <div id="enemy-list" class="cards"></div>
 
       <div class="two-col">
         <div>
-          <h2 class="sec">どうぐ <small>（3試合を通して補充なし）</small></h2>
+          <h2 class="sec">どうぐ <small>（3フェーズを通して補充なし）</small></h2>
           <div id="item-list" class="win items"></div>
         </div>
         <div>
@@ -46,16 +47,17 @@
       <div class="start-row">
         <button id="reset-btn" class="sub">初期値に戻す</button>
         <span id="start-note"></span>
-        <button id="start-btn" class="go">闘技場へ</button>
+        <button id="start-btn" class="go">出発！</button>
       </div>
 
       <details class="win howto">
         <summary>あそびかた</summary>
         <ul>
-          <li>闘技場で3試合を勝ち抜きます。最終試合にはボスが出現。HPとアイテムは次の試合へ持ち越し（補充なし）。</li>
+          <li>旅の途中で出会った敵と、3つのフェーズを戦い抜きます。フェーズ３にはボスが出現。HPとアイテムは次のフェーズへ持ち越し（補充なし）。</li>
+          <li><b>スコア</b>：敵や障害物に与えたダメージ・回復量は等倍、咆哮と竜命は各100、アイテムは各30。ハイスコアはこのブラウザに残ります。</li>
           <li>素早さの高い順に1人ずつ行動します。行動するたびに<b>行動力</b>を消費し、なくなるとその場で待機して次のキャラへ。</li>
           <li><b>レイン</b>だけを操作します。矢印キー（WASD）か、フィールドをクリック／タップで移動。移動は半歩単位で、半歩＝行動力1（1マス＝2）。ぶつかると攻撃（行動力 4）。木や岩も壊せます。</li>
-          <li>レインの切り札（手動のみ）<b>咆哮</b>：敵全体を2マス後ろへ吹き飛ばす／<b>竜命</b>：他の仲間のHPを全回復。どちらも残りの行動力とHP30%を失う（HPは1で止まる）。</li>
+          <li>レインの切り札（手動のみ）<b>咆哮</b>：敵全体を2マス後ろへ吹き飛ばす／<b>竜命</b>：他の仲間のHPを全回復し、倒れた仲間も復活。どちらも残りの行動力とHP30%を失う（HPは1で止まる）。</li>
           <li><b>オート</b>：その行動回の残りを自動で戦う（切り札は使わない）。</li>
           <li>ミア・アイシャ・ジルは自動で動きます。<b>スペースキー</b>か「ポーズ」で止めて、行動中の仲間の行動力でアイテムを使えます。</li>
         </ul>
@@ -77,10 +79,10 @@
             </div>
           </div>
         </div>
-        <div id="log" class="win" aria-live="polite"></div>
         </div>
         <aside id="side">
           <div id="status-window" class="win">
+            <div id="score-line"></div>
             <div id="status-list"></div>
             <div id="item-summary"></div>
           </div>

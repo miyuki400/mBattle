@@ -4,7 +4,8 @@
 //  ・移動は半歩単位（8方向）。半歩 = 行動力1、1マス = 行動力2
 //  ・敵味方が接触すると攻撃。障害物（木・岩）もHPがあり、ぶつかると攻撃できる
 //  ・素早さ順に1体ずつ行動。主人公だけプレイヤー操作、他はAI
-//  ・闘技場：3試合を勝ち抜く。HPとアイテムは試合間で持ち越し（補充なし）
+//  ・旅の途中の遭遇戦：3つのフェーズを勝ち抜く。HPとアイテムは持ち越し（補充なし）
+//  ・スコア：敵や障害物に与えたダメージ・回復量は等倍、切り札は100、アイテムは30
 //
 // 座標
 //  ・u.hx, u.hy … 駒の左上（半歩単位の整数）。駒は s×s 半歩を占める（通常 s=2、ボス s=4）
@@ -105,6 +106,8 @@
       this.logVer = 0;
       this.logEntry = null;
       this.cutin = null;       // 会心の一撃のカットイン
+      this.score = 0;          // 3フェーズ通しのスコア
+      this.scoreFx = [];       // スコア加算の小さな表示
       this.flashScreen = 0;    // 全体攻撃の画面フラッシュ
       this.destroyed = false;
 
@@ -158,25 +161,31 @@
       // ボス：上の中央
       const boss = this.units.find((u) => u.isBoss);
       if (boss) { boss.hx = Math.floor(HN / 2) - 2; boss.hy = 1; }
-      // 敵：上側。ボスがいればその両脇
-      const foes = this.units.filter((u) => u.side === 'enemy' && !u.isBoss);
-      if (boss) {
-        const spots = [[2, 2], [HN - 4, 2], [5, 5], [HN - 7, 5], [1, 6], [HN - 3, 6], [8, 7], [HN - 10, 7]];
-        foes.forEach((u, i) => {
-          const sp = spots[i % spots.length];
-          u.hx = sp[0]; u.hy = sp[1] + Math.floor(i / spots.length) * 3;
-        });
-      } else {
-        const rows = Math.max(1, Math.ceil(foes.length / 8));
-        const perRow = Math.ceil(foes.length / rows);
-        foes.forEach((u, i) => {
-          const row = Math.floor(i / perRow);
-          const inRow = Math.min(perRow, foes.length - row * perRow);
-          const col = i % perRow;
-          u.hx = colOf(col, inRow);
-          u.hy = 2 + row * 3 + (col % 2);
-        });
+      // 敵：上側に並べる。回復役は後ろ（上）、障害物づくりは手前（下）
+      const rank = (u) => (u.ai === 'healer' ? 0 : u.ai === 'mason' ? 2 : 1);
+      const foes = this.units.filter((u) => u.side === 'enemy' && !u.isBoss).sort((a, b) => rank(a) - rank(b));
+      const rowsHy = boss ? [1, 5, 8, 11] : [1, 4, 7, 10];
+      const rows = Math.max(boss ? 2 : 1, Math.ceil(foes.length / 7));
+      let idx = 0;
+      for (let r = 0; r < rows && idx < foes.length; r++) {
+        const hy = rowsHy[r];
+        // この段で置ける横位置（ボスと重ならない所）
+        const cols = [];
+        for (let hx = 0; hx <= HN - 2; hx += 2) {
+          if (!boss || !(hx < boss.hx + boss.s && boss.hx < hx + 2 && hy < boss.hy + boss.s + 1 && boss.hy < hy + 2)) cols.push(hx);
+        }
+        const left = foes.length - idx;
+        const n = Math.min(cols.length, Math.ceil(left / (rows - r)));
+        for (let k = 0; k < n; k++) {
+          const u = foes[idx++];
+          u.hx = cols[Math.round(((k + 0.5) / n) * cols.length - 0.5)];
+          u.hy = hy + (k % 2);
+        }
       }
+      // 障害物づくりはさらに一歩前へ
+      foes.filter((u) => u.ai === 'mason').forEach((u) => {
+        for (let d = 3; d > 0; d--) if (this.isFree(u.hx, u.hy + d, u)) { u.hy += d; break; }
+      });
       this.units.forEach((u) => { u.rx = u.hx; u.ry = u.hy; });
     }
 
@@ -248,13 +257,22 @@
           }
         }
       }
-      // 上端は闘技場の壁
-      g.fillStyle = '#2a2a34';
-      g.fillRect(0, 0, FW, TOP);
-      g.fillStyle = '#4a4a58';
-      for (let x = 0; x < FW; x += 8) {
-        g.fillRect(x, 0, 7, 3);
-        g.fillRect(x + 4, 4, 7, 3);
+      // 上端：草原・荒れ地は森のふち、石畳は遺跡の壁
+      if (ground === 'stone') {
+        g.fillStyle = '#2a2a34';
+        g.fillRect(0, 0, FW, TOP);
+        g.fillStyle = '#4a4a58';
+        for (let x = 0; x < FW; x += 8) {
+          g.fillRect(x, 0, 7, 3);
+          g.fillRect(x + 4, 4, 7, 3);
+        }
+      } else {
+        g.fillStyle = '#123a1a';
+        g.fillRect(0, 0, FW, TOP);
+        for (let x = -4; x < FW; x += 6) {
+          g.fillStyle = rnd() < 0.5 ? '#1e5a28' : '#2a6e30';
+          g.beginPath(); g.arc(x + 3, TOP - 1, 4 + rnd() * 2, Math.PI, 0); g.fill();
+        }
       }
       this.bg = bg;
     }
@@ -348,6 +366,8 @@
       if (this.quake > 0) this.quake -= rawDt;
       if (this.flashScreen > 0) this.flashScreen -= rawDt;
       this.captions.forEach((c) => (c.t += rawDt));
+      this.scoreFx.forEach((f) => (f.t += rawDt));
+      this.scoreFx = this.scoreFx.filter((f) => f.t < 1.2);
       this.captions = this.captions.filter((c) => c.t < c.dur);
       if (this.cutin) { this.cutin.t += rawDt; if (this.cutin.t > this.cutin.dur) this.cutin = null; }
       if (this.banner) { this.banner.t += rawDt; if (this.banner.t > this.banner.dur) this.banner = null; }
@@ -577,7 +597,8 @@
       let p = this.findPath(u, thx, thy, attack, false);
       if (attack) {
         const p2 = this.findPath(u, thx, thy, true, true);
-        if (p2.path.length && p2.m < p.m - 1.5) p = p2;
+        // 障害物にぶつかる道の方が目標に近づけるなら、そちら（障害物を壊して進む）
+        if (p2.path.length && p2.m < p.m - 0.5) p = p2;
       }
       if (!p.path.length) return 'blocked';
       const [nx, ny] = p.path[0];
@@ -706,7 +727,7 @@
       } else {
         hit = true;
         dmg = this.calcPhysical(a, t, (heavy ? heavy.power : 1) * (crit ? 1.8 : 1) * Math.max(0.25, partial));
-        this.damage(t, dmg, { big: crit || !!heavy });
+        this.damage(t, dmg, { big: crit || !!heavy, src: a });
       }
       await this.tween(0.09, (p) => { a.ox = (sx / l) * lunge * (1 - p); a.oy = (sy / l) * lunge * (1 - p); });
       a.ox = a.oy = 0;
@@ -747,6 +768,8 @@
     damage(t, amount, o = {}) {
       if (!t.alive) return;
       if (t.barT <= 0) t.ghostHp = t.hp;
+      // 味方が敵や障害物に与えたダメージはスコアへ（等倍）
+      if (o.src && o.src.side === 'ally' && (t.side === 'enemy' || t.isObj)) this.addScore(Math.min(amount, t.hp), t);
       t.hp = Math.max(0, t.hp - amount);
       t.flash = 0.4;
       t.shake = 0.4;
@@ -764,14 +787,25 @@
       }
     }
 
-    heal(t, amount) {
+    heal(t, amount, src) {
       if (!t.alive) return;
       const v = Math.min(t.maxHp - t.hp, Math.round(amount));
       t.hp += v;
+      // 味方の回復量はスコアへ（等倍）
+      if (src && src.side === 'ally' && t.side === 'ally') this.addScore(v, t);
       t.barT = 1.4;
       this.logDamage('heal', v);
       this.popup(t, String(v), '#7dffa0');
       this.addEffect('sparkle', t.px, t.py, { dur: 0.6, color: '#7dffa0' });
+    }
+
+    addScore(n, at) {
+      n = Math.round(n);
+      if (n <= 0) return;
+      this.score += n;
+      this.scoreFx.push({ n, t: 0 });
+      if (this.scoreFx.length > 6) this.scoreFx.shift();
+      void at;
     }
 
     isPinch() {
@@ -829,9 +863,9 @@
       }
       const side = this.spellSide(u, sp);
       const apply = (t) => {
-        if (sp.heal) this.heal(t, sp.heal * rand(0.9, 1.1) + u.str * 0.3);
-        else if (sp.physical) this.damage(t, this.calcPhysical(u, t, sp.power));
-        else this.damage(t, this.calcMagic(u, t, sp.power), { big: t.isObj ? false : sp.type === 'all' });
+        if (sp.heal) this.heal(t, sp.full ? t.maxHp : sp.heal * rand(0.9, 1.1) + u.str * 0.3, u);
+        else if (sp.physical) this.damage(t, this.calcPhysical(u, t, sp.power), { src: u });
+        else this.damage(t, this.calcMagic(u, t, sp.power), { big: t.isObj ? false : sp.type === 'all', src: u });
       };
       if (sp.type === 'single') {
         if (target && target.alive) {
@@ -960,7 +994,7 @@
           this.popup(t, 'MISS', '#c8d8ff', false, true);
           this.logDamage('miss');
         } else {
-          this.damage(t, this.calcPhysical(u, t, bow.power * (crit ? 1.8 : 1)), { big: crit });
+          this.damage(t, this.calcPhysical(u, t, bow.power * (crit ? 1.8 : 1)), { big: crit, src: u });
         }
         await this.wait(350);
       };
@@ -997,8 +1031,24 @@
     }
 
     async special(u, id) {
+      this.addScore(MB.SCORE.special, u);
       if (id === 'roar') return this.roar(u);
       if (id === 'dragonLife') return this.dragonLife(u);
+    }
+
+    // 倒れた味方を復活させる
+    revive(t, rate) {
+      t.alive = true;
+      t.hp = Math.max(1, Math.round(t.maxHp * rate));
+      t.ghostHp = t.hp;
+      t.ap = 0;
+      t.fade = 1;
+      if (!this.isFree(t.hx, t.hy, t)) {
+        const spot = this.freeSpotNear(t);
+        if (spot) { t.hx = t.rx = spot[0]; t.hy = t.ry = spot[1]; }
+      }
+      this.addEffect('sparkle', t.px, t.py, { dur: 0.8, color: '#fff7a0' });
+      this.popup(t, 'ふっかつ', '#fff7a0', false, true);
     }
 
     // 咆哮：敵全体を後方（上）へ吹き飛ばす
@@ -1023,6 +1073,11 @@
       this.addEffect('charge', u.px, u.py, { dur: 0.9, color: '#ffe070' });
       await this.wait(800);
       this.flashScreen = 0.35;
+      // 倒れた仲間も復活させる
+      this.party.filter((m) => !m.alive && m !== u).forEach((m) => {
+        this.addEffect('pillar', m.px, m.py, { dur: 1.0 });
+        this.revive(m, 1);
+      });
       const mates = this.units.filter((o) => o.alive && !o.isObj && o.side === u.side && o !== u);
       mates.forEach((m) => {
         this.addEffect('pillar', m.px, m.py, { dur: 1.0 });
@@ -1058,21 +1113,10 @@
       if (!it || !this.items[itemId] || !this.canUseItem()) return false;
       u.ap = Math.max(0, u.ap - C.ITEM_AP);
       this.items[itemId]--;
+      this.addScore(MB.SCORE.item, u);
       this.announce(u, `${u.name}は${it.name}を使った`);
       if (it.heal) this.heal(target, it.heal);
-      if (it.revive) {
-        target.alive = true;
-        target.hp = Math.max(1, Math.round(target.maxHp * it.revive));
-        target.ghostHp = target.hp;
-        target.ap = 0;
-        target.fade = 1;
-        if (!this.isFree(target.hx, target.hy, target)) {
-          const spot = this.freeSpotNear(target);
-          if (spot) { target.hx = target.rx = spot[0]; target.hy = target.ry = spot[1]; }
-        }
-        this.addEffect('sparkle', target.px, target.py, { dur: 0.8, color: '#fff7a0' });
-        this.popup(target, 'ふっかつ', '#fff7a0', false, true);
-      }
+      if (it.revive) this.revive(target, it.revive);
       if (it.damage) {
         const p = toPx(target.x, target.y);
         this.addEffect('bolt', u.px, u.py, { dur: 0.2, tx: p.x, ty: p.y, color: '#ffb040' });

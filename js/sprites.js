@@ -95,6 +95,11 @@
     if (editFull) editFull(full);
     return full;
   }
+  // レインの剣（体の左に3列ぶん足す）
+  function withSword(body) {
+    const SW = ['...', '.k.', 'kWk', 'kWk', 'kWk', 'kWk', 'kWk', 'kWk', 'kWk', 'kWk', 'kWk', 'GGG', 'kwk', '.k.'];
+    return body.map((r, i) => (SW[i] || '...') + r.padEnd(16, '.').slice(0, 16) + '...');
+  }
   // 敵の人型は「体13列 + 武器3列」で組み立てる
   function combine(body, weapon) {
     return body.map((r, i) => r.padEnd(13, '.').slice(0, 13) + (weapon[i] || '...').padEnd(3, '.').slice(0, 3));
@@ -118,7 +123,8 @@
 
   const TEMPLATES = {
     // ---------------- 味方（後ろ姿・ちびキャラ） ----------------
-    rain: [
+    // レイン：左手に剣（体16列の左に剣3列、右に余白3列で中心をそろえる）
+    rain: withSword([
       '....k.k..k.k....',
       '...kHkHkkHkHk...',
       '..kHHHHHHHHHHk..',
@@ -134,9 +140,9 @@
       '.kCCCCCCCCCCCCk.',
       'kSCCCCcCCcCCCCSk',
       'kSkCCCcCCcCCCkSk',
-      'kWkCCcCCCCcCCk..',
-      'kWkCCcCCCCcCCCk.',
-      '.k.kCcCCCCCcCCk.',
+      '..kCCcCCCCcCCk..',
+      '..kCCcCCCCcCCCk.',
+      '...kCcCCCCCcCCk.',
       '..kCCcCCCCCcCCCk',
       '..kCcCCCCCCCcCCk',
       '..kGGGGGGGGGGGGk',
@@ -144,7 +150,7 @@
       '....kLLkkLLk....',
       '...kBBBkkBBBk...',
       '...kkkkkkkkkk...',
-    ],
+    ]),
     mia: [
       '...kk......kk...',
       '..kYYk.kk.kYYk..',
@@ -177,8 +183,9 @@
       '.kYyYYkRRkYYyYk.',
       '..kYYYkYYkYYYk..',
       '..SkkkkYYkkkkS..',
-      '......kYYk......',
-      '...kkkkYykkkk...',
+      // 首まわりのファー
+      '..kFFFkYYkFFFk..',
+      '.kFFfFFFYyFFfFFk',
       '..kMMMMkYkMMMMk.',
       '.kSMMMMMkMMMMMSk',
       '.kSkMMMMMMMMMkSk',
@@ -199,15 +206,16 @@
       '..kGGGGGGGGGGk..',
       '..kGgGGGGGGgGk..',
       '..kHHHHHHHHHHk..',
-      '..kHHhHHHHhHHk..',
-      '..SkHHHHHHHHkS..',
-      '.k..kkkkkWWWk...',
-      'kw.kAAAAQQQAk...',
-      'kwkSAAAAQQAASk..',
-      'kwkSAAAQQAAASk..',
-      'kw.kBBBBBBBBk...',
-      'kw.kAAAQQAAAk...',
-      '.k.kAAAAAAAAk...',
+      // 右手に弓
+      '..kHHhHHHHhHHkk.',
+      '..SkHHHHHHHHkSw.',
+      '....kkkkkWWWk.w.',
+      '...kAAAAQQQAk.ww',
+      '..kSAAAAQQAASkSw',
+      '..kSAAAQQAAASkww',
+      '...kBBBBBBBBk.ww',
+      '...kAAAQQAAAk.w.',
+      '...kAAAAAAAAk.k.',
       '....kLLkkLLk....',
       '....kLLkkLLk....',
       '...kBBBkkBBBk...',
@@ -524,9 +532,9 @@
 
   // パレット（k は輪郭）。w/h を省略すると 16×24
   const DEFS = {
-    rain:     { t: 'rain',  c: { k: '#000', H: '#e8402a', h: '#981c10', R: '#3a80f8', r: '#1a44b0', S: '#f8c898', C: '#c81830', c: '#78101e', G: '#f8c838', B: '#7a4418', L: '#3a2c50', W: '#e8f0ff' } },
+    rain:     { t: 'rain',  w: 22, c: { k: '#000', H: '#e8402a', h: '#981c10', R: '#3a80f8', r: '#1a44b0', S: '#f8c898', C: '#c81830', c: '#78101e', G: '#f8c838', B: '#7a4418', L: '#3a2c50', W: '#e8f0ff', w: '#8a5a28' } },
     mia:      { t: 'mia',   c: { k: '#000', P: '#ff88c0', p: '#c84888', Y: '#fff070', S: '#f8d0b0', W: '#fff4fa', w: '#e0a8c8' } },
-    aisha:    { t: 'aisha', c: { k: '#000', Y: '#ffc030', y: '#d07810', R: '#ff8a20', r: '#b85010', S: '#f8c8a0', M: '#d8e0f0', B: '#7a4a28', W: '#e8f0ff' } },
+    aisha:    { t: 'aisha', c: { k: '#000', Y: '#ffc030', y: '#d07810', R: '#ff8a20', r: '#b85010', S: '#f8c8a0', M: '#d8e0f0', B: '#7a4a28', W: '#e8f0ff', F: '#fff6e6', f: '#d8c0a0' } },
     jill:     { t: 'jill',  c: { k: '#000', F: '#f04848', G: '#2a7050', g: '#18483a', H: '#68d050', h: '#2a8030', S: '#f0c090', A: '#50a040', Q: '#a06830', W: '#f0f0f0', B: '#6a4020', L: '#3a5030', w: '#c09060' } },
     face_rain:  { t: 'faceRain',  w: 40, h: 36, c: { k: '#000', H: '#e8402a', h: '#981c10', R: '#3a80f8', r: '#1a44b0', S: '#f8c898', s: '#f09080', E: '#101830', e: '#3868c8', B: '#ffffff', C: '#e03838', c: '#981e22', P: '#c81830', p: '#78101e', G: '#f8c838' } },
     face_mia:   { t: 'faceMia',   w: 40, h: 36, c: { k: '#000', H: '#ff88c0', h: '#c84888', Y: '#fff070', S: '#f8d8c0', s: '#f8a0a8', E: '#301020', e: '#c04890', B: '#ffffff', C: '#fff4fa', c: '#e0a8c8' } },

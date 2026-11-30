@@ -434,12 +434,17 @@
     archer: {
       vague: 0.12,
       async act(b, u, s) {
-        const heal = u.spells.find((id) => MB.SPELLS[id].heal);
+        // 減り具合で使い分け：大きく減っていればフルヒール、それ以外はヒール
+        const heal = u.spells.find((id) => MB.SPELLS[id].heal && !MB.SPELLS[id].full);
+        const full = u.spells.find((id) => MB.SPELLS[id].full);
         if (heal && affordable(u, heal) && (u._healCount || 0) < 3) {
           const hurt = b.matesOf(u).filter((m) => m.hpRate < 0.7).sort((a, c) => a.hpRate - c.hpRate);
           if (hurt.length) {
+            const t = hurt[0];
+            const lost = t.maxHp - t.hp;
+            const useFull = full && affordable(u, full) && (t.hpRate < 0.4 || lost >= 70);
             u._healCount = (u._healCount || 0) + 1;
-            if (await castSingle(b, u, heal, hurt[0])) return true;
+            if (await castSingle(b, u, useFull ? full : heal, t)) return true;
           }
         }
         const foes = b.opponentsOf(u);

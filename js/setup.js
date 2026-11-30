@@ -1,15 +1,15 @@
 // =============================================================
 // mBattle - バトル前の編成画面
 //  ・味方4人（名前と人数は固定）の能力値
-//  ・敵の種類ごとの能力値と、各試合（第１・第２・最終）の出現数
-//  ・ボス（最終試合）の能力値
-//  ・アイテム数（3試合を通して補充なし）
+//  ・敵の種類ごとの能力値と、各フェーズ（１・２・３）の出現数
+//  ・ボス（フェーズ３）の能力値
+//  ・アイテム数（3フェーズを通して補充なし）
 // =============================================================
 (function () {
   const $ = (s) => document.querySelector(s);
   const STORE_KEY = 'mbattle.setup.v3';
   const STATS = [['hp', 'HP'], ['ap', '行動力'], ['str', '力'], ['def', '防御'], ['spd', '素早さ']];
-  const STAGE_SHORT = ['１戦', '２戦', '最終'];
+  const STAGE_SHORT = MB.STAGES.map((s) => s.short);
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const clone = (o) => JSON.parse(JSON.stringify(o));
 
@@ -85,6 +85,7 @@
 
     render() {
       const c = this.cfg;
+      $('#setup-hi').textContent = `ハイスコア ${MB.HighScore.get()}`;
       $('#party-list').innerHTML = c.party.map((p, i) => `
         <div class="card">
           <div class="card-head">
@@ -122,7 +123,7 @@
             ${spriteImg(c.boss.sprite, true)}
             <div class="who">
               <span class="fixed-name">${esc(c.boss.name)}</span>
-              <span class="job">最終試合のボス（2×2マス）</span>
+              <span class="job">フェーズ３のボス（2×2マス）</span>
             </div>
           </div>
           ${statInputs('boss', 0, c.boss)}
