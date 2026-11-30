@@ -132,6 +132,9 @@
       this.round = 0;
       this.over = false;
       this.winner = null;
+      this.order = [];
+      this.nextOrder = null;
+      this.turnIdx = 0;
       this.effects = [];
       this.popups = [];
       this.captions = [];
@@ -470,12 +473,14 @@
           // ボスは追い詰められると行動力が増える
           u.ap = u.maxAp + (u.isBoss && u.hpRate < 0.5 ? 8 : 0);
         });
-        const order = this.units
-          .filter((u) => u.alive && !u.isObj)
-          .map((u) => ({ u, k: u.spd + rand(0, 6) }))
-          .sort((a, b) => b.k - a.k)
-          .map((o) => o.u);
-        this.order = order;        // 行動順（画面上部に並べる）
+        // 行動順：次のターンの順番は前もって決めておく（画面上部で先まで見せるため）
+        if (!this.nextOrder) this.nextOrder = this.makeOrder();
+        const order = this.nextOrder.filter((u) => u.alive && !u.isObj);
+        // 途中で召喚された者などは、素早さ順で後ろに足す
+        this.units.filter((u) => u.alive && !u.isObj && !order.includes(u))
+          .sort((a, b) => b.spd - a.spd).forEach((u) => order.push(u));
+        this.order = order;
+        this.nextOrder = this.makeOrder();
         for (let oi = 0; oi < order.length; oi++) {
           const u = order[oi];
           this.turnIdx = oi;
@@ -495,6 +500,15 @@
       this.player = null;
       await new Promise((r) => setTimeout(r, 900));
       return this.winner === 'ally';
+    }
+
+    // 素早さ＋少しのランダムで行動順を決める
+    makeOrder() {
+      return this.units
+        .filter((u) => u.alive && !u.isObj)
+        .map((u) => ({ u, k: u.spd + rand(0, 6) }))
+        .sort((a, b) => b.k - a.k)
+        .map((o) => o.u);
     }
 
     checkEnd() {

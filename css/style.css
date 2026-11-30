@@ -301,14 +301,14 @@ button.sub { font-size: 13px; }
 /* フィールドの上：行動順 */
 #turn-order {
   display: flex;
-  align-items: flex-end;
-  gap: 3px;
-  min-height: 52px;
+  align-items: center;
+  gap: 4px;
+  height: 50px;
   padding: 2px 4px;
-  overflow-x: auto;
-  scrollbar-width: none;
+  overflow: hidden;
 }
-#turn-order .olabel { font-size: 11px; color: var(--muted); writing-mode: vertical-rl; margin-right: 2px; align-self: center; }
+/* ターンの区切り */
+.osep { flex: none; width: 2px; height: 36px; background: rgba(255, 255, 255, 0.35); margin: 0 1px; }
 .oicon {
   flex: none;
   display: flex;
@@ -324,9 +324,9 @@ button.sub { font-size: 13px; }
 .oicon img { width: 26px; height: 38px; image-rendering: pixelated; object-fit: contain; object-position: bottom; }
 .oicon.enemy { border-color: #e05a6a; background: #2a0a14; }
 .oicon.boss img { width: 28px; height: 36px; }
-.oicon.done { opacity: 0.3; transform: scale(0.85); }
-.oicon.now { width: 38px; height: 50px; border-color: var(--accent); box-shadow: 0 0 6px rgba(255, 224, 96, 0.8); }
-.oicon.now img { width: 34px; height: 48px; }
+/* 行動中は大きさを変えず、枠の色と光だけで示す（画面がゆれないように） */
+.oicon.now { border-color: var(--accent); box-shadow: 0 0 0 1px #000, 0 0 8px 2px rgba(255, 224, 96, 0.85); }
+.oicon.later { opacity: 0.5; }
 
 /* フィールドの下：味方4人の小窓（フィールドと同じ幅に4等分） */
 #party-bar {
@@ -395,8 +395,7 @@ button.sub { font-size: 13px; }
   #party-bar { gap: 4px; }
   .oicon { width: 20px; height: 28px; }
   .oicon img { width: 16px; height: 26px; }
-  .oicon.now { width: 26px; height: 34px; }
-  .oicon.now img { width: 22px; height: 32px; }
+
   .pbox { padding: 2px 4px 4px; }
   .pname { font-size: 11px; letter-spacing: -0.5px; }
   .php { font-size: 10px; }

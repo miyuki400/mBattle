@@ -88,20 +88,30 @@
       this.pauseEl.hidden = !b.paused;
     }
 
-    // 行動順：このターンに動く順にアイコンを並べる（行動済みはうすく、行動中は大きく）
+    // 行動順：いちばん左が行動中。行動を終えたキャラは後ろへ回り込み、
+    //  このターンの残り → 次のターン → （幅が余れば）その次（目安）と、幅いっぱいまで並べる
     renderOrder(b) {
-      const order = (b.order || []).filter((u) => !u.isObj);
-      const key = order.map((u) => `${u.uid}:${u.alive ? 1 : 0}`).join(',') + '|' + b.turnIdx + '|' + (b.current ? b.current.uid : '-') + '|' + b.round + '|' + b.stage;
+      const per = window.innerWidth <= 760 ? 24 : 34;   // アイコン1つぶんの幅（枠＋すき間）
+      const cap = Math.max(4, Math.floor((this.orderEl.clientWidth || 600) / per));
+      const now = (b.order || []).slice(b.turnIdx || 0).filter((u) => u.alive && !u.isObj);
+      const next = (b.nextOrder || []).filter((u) => u.alive && !u.isObj);
+      const key = [now, next].map((l) => l.map((u) => u.uid).join(',')).join('|') + '|' + (b.current ? b.current.uid : '-') + '|' + cap;
       if (key === this.orderKey) return;
       this.orderKey = key;
       this.iconCache = this.iconCache || {};
       const icon = (id) => (this.iconCache[id] = this.iconCache[id] || MB.Sprites.get(id).toDataURL());
-      const items = order.map((u, i) => {
-        if (!u.alive) return '';
-        const state = u === b.current ? 'now' : i < b.turnIdx ? 'done' : 'next';
-        return `<span class="oicon ${u.side} ${state} ${u.isBoss ? 'boss' : ''}" title="${esc(u.name)}"><img src="${icon(u.sprite)}" alt=""></span>`;
-      }).join('');
-      this.orderEl.innerHTML = order.length ? `<span class="olabel">行動順</span>${items}` : '';
+      const cell = (u, cls) => `<span class="oicon ${u.side} ${cls} ${u.isBoss ? 'boss' : ''}" title="${esc(u.name)}"><img src="${icon(u.sprite)}" alt=""></span>`;
+      const out = [];
+      now.forEach((u, i) => out.push(cell(u, i === 0 && u === b.current ? 'now' : '')));
+      let round = 0;
+      while (out.length < cap && next.length && round < 4) {
+        out.push('<span class="osep"></span>');
+        next.forEach((u) => out.push(cell(u, round > 0 ? 'later' : '')));
+        round++;
+      }
+      // 区切りは数に入れずに、アイコンだけを cap 個まで
+      let n = 0;
+      this.orderEl.innerHTML = out.filter((h) => (h.startsWith('<span class="osep') ? n < cap : n++ < cap)).join('');
     }
 
     // スコア（右上）と加算の小さな表示
