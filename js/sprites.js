@@ -129,14 +129,18 @@
       '.kHhHHHRRHHHhHk.',
       '..kHHHHrrHHHHk..',
       '..SkhhHrrHhhkS..',
-      '...kkAkrrkAkk...',
-      '..kAAAAAAAAAAk..',
-      '.kSAAAAaaAAAASk.',
-      '.kSkAAAaaAAAkSk.',
-      'kWkkBBBBBBBBkk..',
-      'kWk.kAAAAAAk....',
-      '.k..kAAAkAAk....',
-      '....kLLkkLLk....',
+      // マント：肩に金の留め具、背中をおおって裾が少し右へなびく
+      '..kkGkkrrkkGkk..',
+      '.kCCCCCCCCCCCCk.',
+      'kSCCCCcCCcCCCCSk',
+      'kSkCCCcCCcCCCkSk',
+      'kWkCCcCCCCcCCk..',
+      'kWkCCcCCCCcCCCk.',
+      '.k.kCcCCCCCcCCk.',
+      '..kCCcCCCCCcCCCk',
+      '..kCcCCCCCCCcCCk',
+      '..kGGGGGGGGGGGGk',
+      '...kkLLkkLLkkkk.',
       '....kLLkkLLk....',
       '...kBBBkkBBBk...',
       '...kkkkkkkkkk...',
@@ -219,6 +223,11 @@
       // 口：への字できりっと
       put(o, 22, 13, 'Skk');
       put(o, 23, 13, 'kSS');
+      // 肩にかかるマントと金の留め具
+      put(o, 28, 4, 'kkPPkCCCCkkk');
+      put(o, 29, 2, 'kkPPPPGkCCCCCC');
+      put(o, 30, 1, 'kPPPPpPGkCCCCC');
+      put(o, 31, 0, 'kPPPPPPPGkCCCC');
     }, (h) => {
       // ツンツン頭＋赤いはちまき
       put(h, 0, 0, '.....k....k....k...k');
@@ -515,11 +524,11 @@
 
   // パレット（k は輪郭）。w/h を省略すると 16×24
   const DEFS = {
-    rain:     { t: 'rain',  c: { k: '#000', H: '#e8402a', h: '#981c10', R: '#3a80f8', r: '#1a44b0', S: '#f8c898', A: '#e03838', a: '#981e22', B: '#7a4418', L: '#3a2c50', W: '#e8f0ff' } },
+    rain:     { t: 'rain',  c: { k: '#000', H: '#e8402a', h: '#981c10', R: '#3a80f8', r: '#1a44b0', S: '#f8c898', C: '#c81830', c: '#78101e', G: '#f8c838', B: '#7a4418', L: '#3a2c50', W: '#e8f0ff' } },
     mia:      { t: 'mia',   c: { k: '#000', P: '#ff88c0', p: '#c84888', Y: '#fff070', S: '#f8d0b0', W: '#fff4fa', w: '#e0a8c8' } },
     aisha:    { t: 'aisha', c: { k: '#000', Y: '#ffc030', y: '#d07810', R: '#ff8a20', r: '#b85010', S: '#f8c8a0', M: '#d8e0f0', B: '#7a4a28', W: '#e8f0ff' } },
     jill:     { t: 'jill',  c: { k: '#000', F: '#f04848', G: '#2a7050', g: '#18483a', H: '#68d050', h: '#2a8030', S: '#f0c090', A: '#50a040', Q: '#a06830', W: '#f0f0f0', B: '#6a4020', L: '#3a5030', w: '#c09060' } },
-    face_rain:  { t: 'faceRain',  w: 40, h: 36, c: { k: '#000', H: '#e8402a', h: '#981c10', R: '#3a80f8', r: '#1a44b0', S: '#f8c898', s: '#f09080', E: '#101830', e: '#3868c8', B: '#ffffff', C: '#e03838', c: '#981e22' } },
+    face_rain:  { t: 'faceRain',  w: 40, h: 36, c: { k: '#000', H: '#e8402a', h: '#981c10', R: '#3a80f8', r: '#1a44b0', S: '#f8c898', s: '#f09080', E: '#101830', e: '#3868c8', B: '#ffffff', C: '#e03838', c: '#981e22', P: '#c81830', p: '#78101e', G: '#f8c838' } },
     face_mia:   { t: 'faceMia',   w: 40, h: 36, c: { k: '#000', H: '#ff88c0', h: '#c84888', Y: '#fff070', S: '#f8d8c0', s: '#f8a0a8', E: '#301020', e: '#c04890', B: '#ffffff', C: '#fff4fa', c: '#e0a8c8' } },
     face_aisha: { t: 'faceAisha', w: 40, h: 36, c: { k: '#000', H: '#ffc030', h: '#d07810', R: '#ffffff', S: '#f8d0a8', s: '#f8a090', E: '#0c2040', e: '#3090e0', B: '#ffffff', C: '#ff8a20', c: '#b85010', M: '#d8e0f0' } },
     face_jill:  { t: 'faceJill',  w: 40, h: 36, c: { k: '#000', H: '#68d050', h: '#2a8030', G: '#2a7050', g: '#18483a', F: '#f04848', S: '#f0c090', s: '#f09878', E: '#102818', e: '#38a050', B: '#ffffff', C: '#50a040', c: '#2a6a28' } },
