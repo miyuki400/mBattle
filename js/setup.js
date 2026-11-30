@@ -64,8 +64,9 @@
 
   function skillText(d) {
     const list = d.spells.map((id) => MB.SPELLS[id].name);
-    if (d.special === 'roar') list.unshift(`${MB.ROAR.name}（敵全体を2マス後退。代償あり）`);
+    if (d.isHero) list.unshift(`切り札：${MB.SPECIALS.roar.name}・${MB.SPECIALS.dragonLife.name}（代償あり）`, 'オート');
     if (d.bow) list.unshift('弓（直線上の敵を射る。ときどき2連射）');
+    if (d.crit) list.push(`会心率 ${Math.round(d.crit * 100)}%`);
     (d.heavy || []).forEach((h) => list.push(`${h.name}（${h.knock === 'wall' ? '壁まで' : '1マス'}吹き飛ばし）`));
     if (!list.length) return '<span class="muted">呪文なし</span>';
     return list.join('・');
@@ -125,7 +126,7 @@
             </div>
           </div>
           ${statInputs('boss', 0, c.boss)}
-          <div class="spells">${skillText(c.boss)}<br><span class="muted">HPが半分を切ると「デスレイ」「魔獣召喚」で必死にあがく</span></div>
+          <div class="spells">${skillText(c.boss)}<br><span class="muted">HPが半分を切ると「雄叫び」で味方全体を2マス後退させ、その後「デスレイ」「魔獣召喚」で必死にあがく</span></div>
         </div>`;
 
       $('#item-list').innerHTML = Object.entries(MB.ITEMS).map(([id, it]) => `

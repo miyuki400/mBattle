@@ -304,37 +304,99 @@
       },
     },
 
-    // ミア：回復・レーザー・精霊召喚・シールド
+    // ミア：攻撃呪文（レーザー）中心。精霊召喚・シールドも使う（回復はしない）
     sage: {
-      vague: 0.1,
+      vague: 0.08,
       async act(b, u, s) {
         const foes = b.opponentsOf(u);
         if (!foes.length) return false;
-        const hurt = b.matesOf(u).filter((m) => m.hpRate < 0.5).sort((a, c) => a.hpRate - c.hpRate);
-        if (hurt.length && affordable(u, 'heal') && !u._healed) {
-          u._healed = true;
-          if (await castSingle(b, u, 'heal', hurt[0])) return true;
-        }
-        if (affordable(u, 'sylph') && summonsOf(b, u, 'sylph') < MB.SPELLS.sylph.max && foes.length >= 2 && chance(0.4)) {
-          await b.cast(u, 'sylph');
-          return true;
-        }
-        if (affordable(u, 'brightRay', s.reserve * 0.5)) {
+        if (affordable(u, 'brightRay')) {
           const plan = bestLinePlan(b, u, MB.SPELLS.brightRay);
-          if (plan && (plan.hits >= 2 || (plan.hits >= 1 && chance(0.55)))) {
+          if (plan && (plan.hits >= 2 || (plan.hits >= 1 && chance(0.85)))) {
             if (await measureAndFire(b, u, 'brightRay', plan)) return true;
           }
         }
+        if (affordable(u, 'sylph') && summonsOf(b, u, 'sylph') < MB.SPELLS.sylph.max && foes.length >= 3 && chance(0.3) && !u._summoned) {
+          u._summoned = true;
+          await b.cast(u, 'sylph');
+          return true;
+        }
         const n = nearest(u, foes);
-        if (affordable(u, 'shield') && dist(u, n) < 2.6 && chance(0.35) && !u._walled) {
+        if (affordable(u, 'shield') && dist(u, n) < 2.6 && chance(0.3) && !u._walled) {
           u._walled = true;
           await b.cast(u, 'shield');
           return true;
         }
         if (dist(u, n) < 2 && !u._backed) {
           u._backed = true;
-          await retreatFrom(b, u, n, rand(1, 2), s.reserve + 6, 0.6);
+          await retreatFrom(b, u, n, rand(1, 2), s.reserve + MB.SPELLS.brightRay.ap, 0.6);
           return true;
+        }
+        // レーザーを撃てる位置まで寄る
+        if (affordable(u, 'brightRay') && dist(u, n) > 5) {
+          const budget = Math.min(Math.floor(u.ap - MB.SPELLS.brightRay.ap), 6);
+          if (budget >= 1) await b.moveTo(u, n.x, n.y, { attack: false, budget, stopAt: 4 });
+          return affordable(u, 'brightRay') && chance(0.7);
+        }
+        await keepBehind(b, u, s.reserve + 6);
+        return false;
+      },
+    },
+
+    // 敵の回復役
+    healer: {
+      vague: 0.2,
+      async act(b, u, s) {
+        const heal = u.spells.find((id) => MB.SPELLS[id].heal);
+        const hurt = b.matesOf(u).filter((m) => m.hpRate < 0.6).sort((a, c) => a.hpRate - c.hpRate);
+        if (heal && hurt.length && affordable(u, heal) && (u._healCount || 0) < 2) {
+          u._healCount = (u._healCount || 0) + 1;
+          if (await castSingle(b, u, heal, hurt[0])) return true;
+        }
+        const foes = b.opponentsOf(u);
+        if (!foes.length) return false;
+        const n = nearest(u, foes);
+        if (gap(u, n) === 0 && u.ap >= C.ATTACK_AP && chance(0.5)) {
+          const r = await b.moveTo(u, n.x, n.y);
+          return r === 'attacked' && chance(0.4);
+        }
+        if (dist(u, n) < 2 && !u._backed) {
+          u._backed = true;
+          await retreatFrom(b, u, n, rand(1, 2), s.reserve + 6, 0.8);
+          return true;
+        }
+        await keepBehind(b, u, s.reserve + 6);
+        return false;
+      },
+    },
+
+    // ロックシャーマン：前に出ている仲間（または自分）の目の前に岩を作る。厄介
+    mason: {
+      vague: 0.15,
+      async act(b, u, s) {
+        const foes = b.opponentsOf(u);
+        if (!foes.length) return false;
+        const n = nearest(u, foes);
+        const wall = u.spells.find((id) => MB.SPELLS[id].type === 'wall');
+        const mine = b.units.filter((o) => o.alive && o.isObj && o.maker === u).length;
+        if (wall && affordable(u, wall) && mine < 4 && (u._wallCount || 0) < 2) {
+          // 相手にいちばん近い仲間をかばう
+          const mates = b.matesOf(u);
+          const front = mates.reduce((m, o) => (!m || dist(o, n) < dist(m, n) ? o : m), null) || u;
+          if (dist(front, n) < 7 && chance(0.85)) {
+            u._wallCount = (u._wallCount || 0) + 1;
+            await b.cast(u, wall, front);
+            return true;
+          }
+        }
+        if (dist(u, n) < 2 && !u._backed) {
+          u._backed = true;
+          await retreatFrom(b, u, n, rand(1, 2), s.reserve + 6, 0.8);
+          return true;
+        }
+        if (gap(u, n) === 0 && u.ap >= C.ATTACK_AP) {
+          const r = await b.moveTo(u, n.x, n.y);
+          return r === 'attacked' && chance(0.4);
         }
         await keepBehind(b, u, s.reserve + 6);
         return false;
@@ -367,10 +429,19 @@
       },
     },
 
-    // ジル：直線上に敵をとらえる位置まで動いてから弓を撃つ
+    // ジル：回復が最優先（瀕死になる前に早めに治す）。それ以外は
+    // 直線上に敵をとらえる位置まで動いてから弓を撃つ。敵の弓使いも同じ動き
     archer: {
       vague: 0.12,
       async act(b, u, s) {
+        const heal = u.spells.find((id) => MB.SPELLS[id].heal);
+        if (heal && affordable(u, heal) && (u._healCount || 0) < 3) {
+          const hurt = b.matesOf(u).filter((m) => m.hpRate < 0.7).sort((a, c) => a.hpRate - c.hpRate);
+          if (hurt.length) {
+            u._healCount = (u._healCount || 0) + 1;
+            if (await castSingle(b, u, heal, hurt[0])) return true;
+          }
+        }
         const foes = b.opponentsOf(u);
         if (!foes.length) return false;
         const n = nearest(u, foes);
@@ -409,6 +480,12 @@
         const foes = b.opponentsOf(u);
         if (!foes.length) return false;
         const desperate = u.hpRate < 0.5;
+        // HPが半分を切った最初の行動：雄叫び（1回限り）
+        if (desperate && !u._roaredOnce) {
+          u._roaredOnce = true;
+          await b.bossRoar(u);
+          return true;
+        }
         const opts = [];
         if (affordable(u, 'quake') && !u._quaked) {
           opts.push({ w: 0.8 + foes.length * 0.3 + (desperate ? 0.8 : 0), run: async () => { u._quaked = true; return b.cast(u, 'quake'); } });
@@ -435,13 +512,24 @@
   };
 
   MB.AI = {
+    // 主人公の「オート」：その行動回の残りを自動で（特別コマンドは使わない）
+    async autoTurn(b, u) {
+      u._target = null;
+      let guard = 0;
+      while (u.alive && !b.over && u.ap >= 1 && guard++ < 14) {
+        const cont = await PERSONALITY.brute.act(b, u, { reserve: 0, step: guard });
+        if (!cont) break;
+        await b.wait(80);
+      }
+    },
+
     async takeTurn(b, u) {
       const P = PERSONALITY[u.ai] || PERSONALITY.brute;
       const scale = u.side === 'enemy' ? 1.6 : 1;
       const reserve = chance(0.55) ? Math.round(u.maxAp * rand(0, P.vague * scale)) : 0;
       u._justHit = false; u._backed = false; u._target = null;
       u._healed = false; u._walled = false;
-      u._quaked = false; u._rayed = false; u._summoned = false;
+      u._quaked = false; u._rayed = false; u._summoned = false; u._healCount = 0; u._wallCount = 0;
       await b.wait(rand(180, 380));   // 考えている間
       let guard = 0;
       while (u.alive && !b.over && u.ap > Math.max(reserve, 0.5) && guard++ < 14) {

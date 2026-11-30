@@ -174,21 +174,6 @@ button.sub { font-size: 13px; }
 #app:has(#battle-screen:not([hidden])) { max-width: 1180px; }
 #battle-screen { display: flex; flex-direction: column; gap: 10px; }
 
-#msg-window {
-  min-height: 58px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 24px;
-  letter-spacing: 2px;
-  padding: 6px 12px;
-  transition: background 0.1s;
-}
-#msg-window.enemy { background: linear-gradient(180deg, var(--win-red-top), var(--win-red-bot)); }
-#msg-window.empty #msg-text { visibility: hidden; }
-#msg-window.empty { opacity: 0.55; }
-#msg-window.warn #msg-text { color: var(--warn); }
-#msg-text::before { content: "\00a0"; }
 
 #battle-main {
   display: flex;
@@ -207,13 +192,32 @@ button.sub { font-size: 13px; }
 }
 #field {
   display: block;
-  height: clamp(400px, calc(100vh - 120px), 736px);
+  height: clamp(380px, calc(100vh - 140px), 736px);
   width: auto;
   aspect-ratio: 22 / 23;
   image-rendering: pixelated;
   touch-action: manipulation;
   cursor: crosshair;
 }
+
+#left-col { flex: none; display: flex; flex-direction: column; gap: 8px; }
+
+/* 左下のログ（上が最新・3行） */
+#log {
+  padding: 4px 10px;
+  font-size: 13px;
+  line-height: 1.45;
+  min-height: calc(3 * 1.45em + 8px);
+  max-width: 100%;
+  overflow: hidden;
+}
+#log > div { display: flex; gap: 10px; white-space: nowrap; overflow: hidden; }
+#log > div:first-child { color: #ffffff; }
+#log > div:not(:first-child) { color: #a8b4e8; }
+#log > div.enemy span { color: #ffb0b0; }
+#log > div:not(:first-child).enemy span { color: #c89090; }
+#log span { overflow: hidden; text-overflow: ellipsis; }
+#log b { font-weight: normal; color: var(--accent); flex: none; }
 
 #side {
   flex: 1;
@@ -225,9 +229,9 @@ button.sub { font-size: 13px; }
 
 @media (max-width: 760px) {
   #battle-main { flex-direction: column; align-items: stretch; }
+  #left-col { flex: auto; }
   #field { width: 100%; height: auto; }
   #side { min-width: 0; }
-  #msg-window { font-size: 19px; min-height: 48px; }
 }
 
 #pause-badge {
@@ -326,6 +330,18 @@ button.mini { font-size: 12px; padding: 2px 8px; }
 .menu { width: 100%; display: flex; flex-direction: column; gap: 6px; }
 .menu button { display: flex; justify-content: space-between; gap: 8px; text-align: left; font-size: 16px; }
 .menu small { color: var(--ap); }
+/* 主人公の切り札。ピンチの時は光る */
+#command-body > button.special { background: linear-gradient(180deg, #a04898, #5a1858); }
+#command-body > button.special.pinch {
+  background: linear-gradient(180deg, #ff9a30, #c83010);
+  border-color: #ffe060;
+  animation: pinch 0.7s ease-in-out infinite alternate;
+}
+@keyframes pinch {
+  from { box-shadow: 0 0 0 1px #000, 0 0 4px 1px rgba(255, 220, 80, 0.4); transform: scale(1); }
+  to { box-shadow: 0 0 0 1px #000, 0 0 14px 4px rgba(255, 200, 60, 0.95); transform: scale(1.06); }
+}
+.pinch-text { color: #ffb050 !important; font-size: 14px !important; }
 .menu small.desc { display: block; color: var(--muted); font-size: 11px; }
 .result-box .end small { color: #d8e0ff; }
 h2.sec small { font-size: 12px; color: var(--muted); font-weight: normal; }

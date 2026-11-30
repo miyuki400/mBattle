@@ -43,7 +43,9 @@
       this.isSummon = !!def.summon;
       this.isObj = side === 'obj';
       this.special = def.special || null;
-      this.bow = def.bow ? MB.BOW : null;
+      this.bow = def.bow === 'enemy' ? MB.ENEMY_BOW : def.bow ? MB.BOW : null;
+      this.crit = side === 'ally' ? (def.crit || 0) : 0;   // 会心は味方だけ
+      this.quotes = def.quotes || null;
       this.desperateSpells = def.desperate || [];
       this.heavy = def.heavy ? [].concat(def.heavy) : [];
       this.s = def.size || 2;
@@ -98,6 +100,12 @@
       this.time = 0;
       this.quake = 0;
       this.banner = null;
+      this.captions = [];      // キャラの頭上に出す行動テキスト
+      this.log = [];           // 左下のログ
+      this.logVer = 0;
+      this.logEntry = null;
+      this.cutin = null;       // 会心の一撃のカットイン
+      this.flashScreen = 0;    // 全体攻撃の画面フラッシュ
       this.destroyed = false;
 
       this.party = config.party.map((p) => this.addUnit(p, 'ally'));
@@ -119,6 +127,7 @@
       this.winner = null;
       this.effects = [];
       this.popups = [];
+      this.captions = [];
       // 前の試合の敵・障害物・召喚獣を片づける
       this.units = this.units.filter((u) => this.party.includes(u));
       this.party.forEach((u) => {
@@ -337,6 +346,10 @@
       this.popups.forEach((p) => (p.t += rawDt));
       this.popups = this.popups.filter((p) => p.t < p.dur);
       if (this.quake > 0) this.quake -= rawDt;
+      if (this.flashScreen > 0) this.flashScreen -= rawDt;
+      this.captions.forEach((c) => (c.t += rawDt));
+      this.captions = this.captions.filter((c) => c.t < c.dur);
+      if (this.cutin) { this.cutin.t += rawDt; if (this.cutin.t > this.cutin.dur) this.cutin = null; }
       if (this.banner) { this.banner.t += rawDt; if (this.banner.t > this.banner.dur) this.banner = null; }
       this.units.forEach((u) => {
         if (u.flash > 0) u.flash -= rawDt;
@@ -438,13 +451,13 @@
           P.busy = true;
           const r = await this.tryStep(u, dx, dy, true);
           P.busy = false;
-          if (r === 'noap') { this.ui.flashMessage('行動力が足りない', 900, 'warn'); this.keys = {}; }
+          if (r === 'noap') { this.caption(u, '行動力が足りない', 'warn', 1); this.keys = {}; }
         } else if (P.moveTarget) {
           P.busy = true;
           const r = await this.stepAlong(u, P.moveTarget.hx, P.moveTarget.hy, true);
           P.busy = false;
           if (r !== 'moved') P.moveTarget = null;
-          if (r === 'noap') this.ui.flashMessage('行動力が足りない', 900, 'warn');
+          if (r === 'noap') this.caption(u, '行動力が足りない', 'warn', 1);
         }
         if (u.ap < 1) {
           await this.wait(250);
@@ -493,7 +506,8 @@
       if (o) {
         if (!o.isObj && o.side === u.side) return 'blocked';
         if (!attack) return 'contact';
-        if (u.ap < C.ATTACK_AP) return 'noap';
+        // 行動力が足りなければ、残りの分だけ弱い攻撃になる
+        if (u.ap < 1) return 'noap';
         await this.attack(u, o);
         return 'attacked';
       }
@@ -549,8 +563,17 @@
     }
 
     // 経路にそって1歩進む。障害物にふさがれていれば壊しにいく
-    async stepAlong(u, thx, thy, attack) {
+    // bump: AI はまっすぐ進む先に障害物があると、回り道せずに攻撃することがある
+    async stepAlong(u, thx, thy, attack, bump) {
       if (u.hx === thx && u.hy === thy) return 'arrived';
+      if (attack && bump && u.ap >= C.ATTACK_AP) {
+        const dx = Math.sign(thx - u.hx), dy = Math.sign(thy - u.hy);
+        const o = this.occupantAt(u.hx + dx, u.hy + dy, u);
+        if (o && o.isObj && Math.random() < (u.side === 'enemy' ? 0.65 : 0.5)) {
+          await this.attack(u, o);
+          return 'attacked';
+        }
+      }
       let p = this.findPath(u, thx, thy, attack, false);
       if (attack) {
         const p2 = this.findPath(u, thx, thy, true, true);
@@ -578,7 +601,7 @@
         if (opts.stopAt != null && d / 2 <= opts.stopAt) return 'arrived';
         if (u.ap < 1) return 'noap';
         if (opts.budget != null && startAp - u.ap >= opts.budget) return 'budget';
-        const r = await this.stepAlong(u, thx, thy, attack);
+        const r = await this.stepAlong(u, thx, thy, attack, true);
         if (r !== 'moved') return r;
         if (d >= lastDist - 1e-9) { if (++stall > 3) return 'blocked'; } else stall = 0;
         lastDist = Math.min(lastDist, d);
@@ -615,45 +638,88 @@
       return Math.max(1, Math.round(base * power * rand(0.9, 1.1)));
     }
 
-    say(text, side) { this.ui.showMessage(text, side === 'enemy' ? 'enemy' : 'ally'); }
+    // ---------------- 行動テキストとログ ----------------
+    // キャラの頭上に出すテキスト
+    caption(u, text, tone, sec = 1.5) {
+      this.captions = this.captions.filter((c) => c.u !== u);
+      this.captions.push({ u, text, tone: tone || u.side, t: 0, dur: sec });
+    }
 
-    // 体当たり攻撃。上のウィンドウに「AがBに〜した」
-    // heavy を持つ者はときどき「強打」などになり、相手を吹き飛ばす
+    // 行動の開始：頭上にテキスト＋ログに1行（ダメージはあとから足される）
+    announce(u, text, logText) {
+      this.caption(u, text, u.side);
+      this.logEntry = { text: logText || text, side: u.side, dmg: [], heal: [], miss: 0 };
+      this.log.push(this.logEntry);
+      if (this.log.length > 40) this.log.shift();
+      this.logVer++;
+    }
+
+    logDamage(kind, v) {
+      if (!this.logEntry) return;
+      if (kind === 'miss') this.logEntry.miss++;
+      else this.logEntry[kind].push(v);
+      this.logVer++;
+    }
+
+    // 呪文のときにときどき出るセリフ（味方だけ）
+    quoteFor(u, mood) {
+      const q = u.quotes && u.quotes[mood];
+      if (!q || !q.length || Math.random() >= C.QUOTE_CHANCE) return null;
+      return q[Math.floor(Math.random() * q.length)];
+    }
+
+    // 体当たり攻撃。頭上に「AがBに〜した」
+    // ・行動力が足りない時は、残りの分だけ弱い攻撃
+    // ・味方はときどき会心の一撃（カットイン）
+    // ・heavy を持つ敵はときどき「強打」などになり、相手を吹き飛ばす
     async attack(a, t) {
-      a.ap = Math.max(0, a.ap - C.ATTACK_AP);
+      const cost = Math.min(a.ap, C.ATTACK_AP);
+      const partial = cost / C.ATTACK_AP;
+      a.ap = Math.max(0, a.ap - cost);
       const sx = Math.sign(t.x - a.x), sy = Math.sign(t.y - a.y);
       if (sx) a.face = sx;
       let heavy = null;
-      if (!t.isObj) {
+      if (!t.isObj && partial >= 1) {
         for (const h of a.heavy) { if (Math.random() < h.chance) { heavy = h; break; } }
       }
+      const crit = !heavy && partial >= 1 && Math.random() < a.crit;
+      const base = `${a.name}が${t.name}に${a.verb}`;
       if (heavy) {
-        this.say(`${a.name}「${heavy.name}」`, a.side);
+        this.announce(a, `${a.name}「${heavy.name}」`);
         a.flash = 0.25;
         await this.wait(300);  // ため
+      } else if (crit) {
+        await this.critCutin(a, 'attack');
+        this.announce(a, `会心の一撃！`, `${base}（会心）`);
       } else {
-        this.say(`${a.name}が${t.name}に${a.verb}`, a.side);
+        this.announce(a, partial < 1 ? `${base}（浅い）` : base);
       }
-      const lunge = heavy ? 7 : 4;
+      const lunge = heavy || crit ? 7 : 4;
       const l = Math.hypot(sx, sy) || 1;
       await this.tween(0.07, (p) => { a.ox = (sx / l) * lunge * p; a.oy = (sy / l) * lunge * p; });
-      const missRate = t.isObj ? 0 : clamp(0.05 + (t.spd - a.spd) * 0.008, 0.02, 0.22);
-      this.addEffect('slash', t.px, t.py, { dur: 0.3, ang: Math.atan2(sy, sx), big: !!heavy });
+      const missRate = t.isObj || crit ? 0 : clamp(0.05 + (t.spd - a.spd) * 0.008, 0.02, 0.22);
+      this.addEffect('slash', t.px, t.py, { dur: 0.3, ang: Math.atan2(sy, sx), big: !!heavy || crit });
       let hit = false, dmg = 0;
       if (Math.random() < missRate) {
         this.popup(t, 'MISS', '#c8d8ff', false, true);
+        this.logDamage('miss');
       } else {
         hit = true;
-        const crit = Math.random() < 1 / 16;
-        dmg = this.calcPhysical(a, t, heavy ? heavy.power : 1);
-        if (crit) dmg = Math.round(dmg * 1.5);
+        dmg = this.calcPhysical(a, t, (heavy ? heavy.power : 1) * (crit ? 1.8 : 1) * Math.max(0.25, partial));
         this.damage(t, dmg, { big: crit || !!heavy });
       }
       await this.tween(0.09, (p) => { a.ox = (sx / l) * lunge * (1 - p); a.oy = (sy / l) * lunge * (1 - p); });
       a.ox = a.oy = 0;
       if (heavy && hit && t.alive) await this.knockback(t, sx, sy, heavy.knock === 'wall' ? 99 : heavy.knock, heavy.knock === 'wall' ? dmg : 0);
-      await this.wait(heavy ? 420 : 260);
-      this.say('', a.side);
+      await this.wait(heavy || crit ? 420 : 260);
+    }
+
+    // 会心の一撃のカットイン
+    async critCutin(u, mood) {
+      const q = u.quotes && u.quotes[mood];
+      const line = q && q.length ? q[Math.floor(Math.random() * q.length)] : '';
+      this.cutin = { u, line, t: 0, dur: 1.0 };
+      await this.wait(900);
     }
 
     // 吹き飛ばし。impact>0 なら、何かにぶつかって止まった時に追加ダメージ
@@ -677,6 +743,7 @@
     }
 
     // ダメージ演出：白く光る＋上下に揺れる＋足元にHPゲージ（減った分が残ってから縮む）
+    // o.noLog … ログに足さない（咆哮・竜命の代償など）
     damage(t, amount, o = {}) {
       if (!t.alive) return;
       if (t.barT <= 0) t.ghostHp = t.hp;
@@ -686,6 +753,7 @@
       t.barT = 2.0;
       t.ghostWait = 0.45;
       if (o.big) this.quake = Math.max(this.quake, 0.25);
+      if (!o.noLog) this.logDamage('dmg', amount);
       this.popup(t, String(amount), o.big ? '#ffe040' : '#ffffff', o.big);
       if (t.hp <= 0) {
         t.alive = false;
@@ -701,8 +769,15 @@
       const v = Math.min(t.maxHp - t.hp, Math.round(amount));
       t.hp += v;
       t.barT = 1.4;
+      this.logDamage('heal', v);
       this.popup(t, String(v), '#7dffa0');
       this.addEffect('sparkle', t.px, t.py, { dur: 0.6, color: '#7dffa0' });
+    }
+
+    isPinch() {
+      const max = this.party.reduce((a, u) => a + u.maxHp, 0);
+      const now = this.party.reduce((a, u) => a + (u.alive ? u.hp : 0), 0);
+      return now / max <= C.PINCH;
     }
 
     popup(u, text, color, big, small) {
@@ -741,9 +816,17 @@
       const sp = MB.SPELLS[spellId];
       if (!sp || u.ap < sp.ap || !u.alive) return false;
       u.ap -= sp.ap;
-      this.say(`${u.name}「${sp.name}」`, u.side);
+      const quote = this.quoteFor(u, sp.mood);
+      this.announce(u, `${u.name}「${quote || sp.name}」`, `${u.name}「${sp.name}」`);
       this.addEffect('cast', u.px, u.py, { dur: 0.5, color: sp.color });
       await this.wait(500);
+      if (sp.type === 'all') {
+        // 最強の一撃：ためてから派手に
+        u.shake = 1.0;
+        this.addEffect('charge', u.px, u.py, { dur: 1.0, color: sp.color });
+        this.quake = 1.0;
+        await this.wait(1000);
+      }
       const side = this.spellSide(u, sp);
       const apply = (t) => {
         if (sp.heal) this.heal(t, sp.heal * rand(0.9, 1.1) + u.str * 0.3);
@@ -770,18 +853,23 @@
         await this.wait(150);
         this.lineTargets(u, target.ang, sp, side, true).forEach(apply);
       } else if (sp.type === 'all') {
-        this.quake = 0.6;
+        this.flashScreen = 0.5;
+        this.quake = 1.2;
+        this.addEffect('shock', u.px, u.py, { dur: 1.0 });
         const ts = this.units.filter((o) => o.alive && !o.isObj && o.side === side);
-        ts.forEach((t) => this.addEffect('burst', t.px, t.py, { dur: 0.6, color: sp.color, r: 14 }));
-        await this.wait(250);
+        for (let i = 0; i < 14; i++) {
+          this.addEffect('rockfall', rand(8, FW - 8), rand(TOP + 16, FH - 8), { dur: 0.7, delay: i * 0.03 });
+        }
+        await this.wait(350);
+        ts.forEach((t) => this.addEffect('burst', t.px, t.py, { dur: 0.7, color: sp.color, r: 16 }));
         ts.forEach(apply);
+        await this.wait(500);
       } else if (sp.type === 'summon') {
         for (let i = 0; i < (sp.count || 1); i++) this.summon(u, sp.unit);
       } else if (sp.type === 'wall') {
-        this.makeWall(u);
+        this.makeWall(target && target.alive ? target : u, u);
       }
       await this.wait(600);
-      this.say('', u.side);
       return true;
     }
 
@@ -819,10 +907,11 @@
     }
 
     // 目の前に岩（シールド）を作る。ふさがっていたら近くの空きマス
-    makeWall(u) {
+    makeWall(u, maker) {
       const spot = this.freeSpotNear(u);
       if (!spot) { this.popup(u, '失敗', '#c8d8ff', false, true); return null; }
       const o = this.spawnObj('rock', spot[0], spot[1]);
+      o.maker = maker || u;
       this.addEffect('ring', o.px, o.py, { dur: 0.5, color: '#e0e0f0', r: 10 });
       return o;
     }
@@ -859,51 +948,101 @@
       u.ap -= bow.ap;
       if (t.x !== u.x) u.face = t.x > u.x ? 1 : -1;
       const fire = async (text) => {
-        this.say(text, u.side);
+        const crit = Math.random() < u.crit;
+        if (crit) await this.critCutin(u, 'attack');
+        this.announce(u, crit ? '会心の一撃！' : text, crit ? `${text}（会心）` : text);
         this.addEffect('aim', u.px, u.py, { dur: 0.3, ang: Math.atan2(t.py - u.py, t.px - u.px), len: Math.hypot(t.px - u.px, t.py - u.py), color: '#fff0a0' });
         await this.wait(250);
         this.addEffect('arrow', u.px, u.py, { dur: 0.22, tx: t.px, ty: t.py });
         await this.wait(200);
         if (!t.alive) return;
-        if (Math.random() < clamp(0.04 + (t.spd - u.spd) * 0.006, 0.02, 0.18)) this.popup(t, 'MISS', '#c8d8ff', false, true);
-        else this.damage(t, this.calcPhysical(u, t, bow.power), {});
+        if (!crit && Math.random() < clamp(0.04 + (t.spd - u.spd) * 0.006, 0.02, 0.18)) {
+          this.popup(t, 'MISS', '#c8d8ff', false, true);
+          this.logDamage('miss');
+        } else {
+          this.damage(t, this.calcPhysical(u, t, bow.power * (crit ? 1.8 : 1)), { big: crit });
+        }
         await this.wait(350);
       };
       await fire(`${u.name}が${t.name}に矢を放った`);
       if (t.alive && !this.over && Math.random() < bow.double) {
         await fire(`${u.name}は続けて矢を放った`);
       }
-      this.say('', u.side);
       return true;
     }
 
-    // ---------------- 主人公の咆哮 ----------------
-    // 敵全体を後方へ吹き飛ばす。代わりに残りの行動力とHP30%を失う
+    // ---------------- 特別コマンド ----------------
+    // 駒をまとめて押し下げる（dir=-1 で上へ、+1 で下へ）
+    async pushUnits(list, dir, n) {
+      for (let k = 0; k < n; k++) {
+        const moves = [];
+        list.slice().sort((a, b) => (a.hy - b.hy) * dir * -1).forEach((f) => {
+          if (!f.alive) return;
+          if (this.isFree(f.hx, f.hy + dir, f)) { f.hy += dir; moves.push(f); }
+        });
+        if (!moves.length) break;
+        moves.forEach((f) => { f.steps++; });
+        await this.tween(0.05, (p) => moves.forEach((f) => { f.ry = f.hy - dir * (1 - p); }));
+        moves.forEach((f) => { f.ry = f.hy; });
+      }
+    }
+
+    // 捨て身の代償：残りの行動力とHP30%。ただしHPは1で止まる
+    async payPrice(u, rate) {
+      await this.wait(300);
+      u.ap = 0;
+      const cost = Math.max(0, Math.min(u.hp - 1, Math.round(u.maxHp * rate)));
+      this.damage(u, cost, { big: true, noLog: true });
+      await this.wait(700);
+    }
+
+    async special(u, id) {
+      if (id === 'roar') return this.roar(u);
+      if (id === 'dragonLife') return this.dragonLife(u);
+    }
+
+    // 咆哮：敵全体を後方（上）へ吹き飛ばす
     async roar(u) {
-      this.say(`${u.name}「${MB.ROAR.name}」`, u.side);
+      const sp = MB.SPECIALS.roar;
+      const quote = this.quoteFor(u, 'special');
+      this.announce(u, `${u.name}「${quote || sp.name}」`, `${u.name}「${sp.name}」`);
       u.flash = 0.3;
       await this.wait(350);
       this.quake = 0.8;
       this.addEffect('shock', u.px, u.py, { dur: 0.8 });
-      const foes = this.units.filter((o) => o.alive && !o.isObj && o.side !== u.side);
-      for (let k = 0; k < MB.ROAR.push; k++) {
-        // 奥にいる敵から順に下げる（詰まらないように）
-        const moves = [];
-        foes.slice().sort((a, b) => a.hy - b.hy).forEach((f) => {
-          if (!f.alive) return;
-          if (this.isFree(f.hx, f.hy - 1, f)) { f.hy -= 1; moves.push(f); }
-        });
-        if (!moves.length) break;
-        moves.forEach((f) => { f.steps++; });
-        await this.tween(0.05, (p) => moves.forEach((f) => { f.ry = f.hy + 1 - p; }));
-        moves.forEach((f) => { f.ry = f.hy; });
-      }
-      await this.wait(300);
-      u.ap = 0;
-      const cost = Math.max(0, Math.min(u.hp - 1, Math.round(u.maxHp * MB.ROAR.hpCost)));
-      this.damage(u, cost, { big: true });
+      await this.pushUnits(this.units.filter((o) => o.alive && !o.isObj && o.side !== u.side), -1, sp.push);
+      await this.payPrice(u, sp.hpCost);
+    }
+
+    // 竜命：自分以外の仲間のHPを全回復する
+    async dragonLife(u) {
+      const sp = MB.SPECIALS.dragonLife;
+      const quote = this.quoteFor(u, 'special');
+      this.announce(u, `${u.name}「${quote || sp.name}」`, `${u.name}「${sp.name}」`);
+      u.flash = 0.4;
+      this.addEffect('charge', u.px, u.py, { dur: 0.9, color: '#ffe070' });
+      await this.wait(800);
+      this.flashScreen = 0.35;
+      const mates = this.units.filter((o) => o.alive && !o.isObj && o.side === u.side && o !== u);
+      mates.forEach((m) => {
+        this.addEffect('pillar', m.px, m.py, { dur: 1.0 });
+        this.heal(m, m.maxHp);
+      });
+      await this.wait(600);
+      await this.payPrice(u, sp.hpCost);
+    }
+
+    // ボスの雄叫び：味方全体を後方（下）へ吹き飛ばす（代償なし・1回限り）
+    async bossRoar(u) {
+      this.announce(u, `${u.name}「${MB.BOSS_ROAR.name}」`);
+      u.shake = 0.8;
+      this.addEffect('charge', u.px, u.py, { dur: 0.8, color: '#ff5050' });
       await this.wait(700);
-      this.say('', u.side);
+      this.quake = 1.0;
+      this.flashScreen = 0.25;
+      this.addEffect('shock', u.px, u.py, { dur: 0.9 });
+      await this.pushUnits(this.units.filter((o) => o.alive && !o.isObj && o.side !== u.side), 1, MB.BOSS_ROAR.push);
+      await this.wait(500);
     }
 
     // ---------------- アイテム ----------------
@@ -919,7 +1058,7 @@
       if (!it || !this.items[itemId] || !this.canUseItem()) return false;
       u.ap = Math.max(0, u.ap - C.ITEM_AP);
       this.items[itemId]--;
-      this.ui.flashMessage(`${u.name}は${it.name}を使った`, 1400, 'ally');
+      this.announce(u, `${u.name}は${it.name}を使った`);
       if (it.heal) this.heal(target, it.heal);
       if (it.revive) {
         target.alive = true;
@@ -942,7 +1081,7 @@
         this.units.filter((t) => t.alive && (t.side === 'enemy' || t.isObj) && Math.hypot(t.x - target.x, t.y - target.y) <= it.radius + 0.25)
           .forEach((t) => this.damage(t, Math.round(it.damage * rand(0.9, 1.1))));
       }
-      if (it.target === 'wall') this.makeWall(u);
+      if (it.target === 'wall') this.makeWall(u, u);
       return true;
     }
 
@@ -950,14 +1089,12 @@
     // kind: enemyUnit / allyUnit / deadAlly / point / direction
     beginTargeting(t) {
       this.targeting = t;
-      this.ui.showMessage(t.prompt || '', 'ally');
     }
 
     cancelTargeting() {
       if (!this.targeting) return;
       const cb = this.targeting.onCancel;
       this.targeting = null;
-      this.ui.showMessage('');
       if (cb) cb();
     }
 
@@ -1000,7 +1137,6 @@
       const t = this.targeting;
       if (!t || !target) return;
       this.targeting = null;
-      this.ui.showMessage('');
       t.onPick(target);
     }
 
@@ -1009,7 +1145,7 @@
       if (this.targeting) {
         const target = this.resolveTarget(x, y);
         if (target) this.pickTarget(target);
-        else this.ui.flashMessage('そこには届かない', 700, 'warn');
+        else if (this.current) this.caption(this.current, 'そこには届かない', 'warn', 1);
         return;
       }
       if (this.player && !this.ui.menuOpen) {
@@ -1073,6 +1209,12 @@
 
       for (const e of this.effects) this.renderEffect(g, e);
       this.renderPopups(g);
+      this.renderCaptions(g);
+      if (this.flashScreen > 0) {
+        g.fillStyle = `rgba(255,250,230,${Math.min(0.8, this.flashScreen * 1.6)})`;
+        g.fillRect(-4, -4, FW + 8, FH + 8);
+      }
+      this.renderCutin(g);
       this.renderBanner(g);
     }
 
@@ -1162,6 +1304,85 @@
         g.fillText(p.text, p.x, py);
         g.globalAlpha = 1;
       }
+    }
+
+    // キャラの頭上の行動テキスト（味方は青、敵は赤の枠）
+    renderCaptions(g) {
+      g.font = '6px "DotGothic16", monospace';
+      g.textAlign = 'center';
+      g.textBaseline = 'middle';
+      for (const c of this.captions) {
+        const u = c.u;
+        const spr = MB.Sprites.get(u.sprite);
+        const head = Math.round((u.ry + u.s) * HALF + TOP) - spr.height;
+        const k = c.t / c.dur;
+        const alpha = k < 0.08 ? k / 0.08 : k > 0.85 ? (1 - k) / 0.15 : 1;
+        const w = Math.ceil(g.measureText(c.text).width) + 6;
+        const x = clamp(u.px, w / 2 + 1, FW - w / 2 - 1);
+        // 頭の上（行動中は行動力の数字のさらに上）。上端の敵は足元側に出す
+        let y = head - 6 - (u === this.current ? 14 : 0);
+        if (y < 6) y = Math.round((u.ry + u.s) * HALF + TOP) + 6;
+        g.globalAlpha = alpha;
+        g.fillStyle = c.tone === 'enemy' ? 'rgba(110,10,24,0.88)' : c.tone === 'warn' ? 'rgba(80,60,0,0.9)' : 'rgba(12,30,110,0.88)';
+        g.fillRect(x - w / 2, y - 4.5, w, 9);
+        g.strokeStyle = '#ffffff';
+        g.lineWidth = 0.5;
+        g.strokeRect(x - w / 2 + 0.25, y - 4.25, w - 0.5, 8.5);
+        g.fillStyle = c.tone === 'warn' ? '#ffe070' : '#ffffff';
+        g.fillText(c.text, x, y + 0.5);
+        g.globalAlpha = 1;
+      }
+    }
+
+    // 会心の一撃のカットイン
+    renderCutin(g) {
+      const c = this.cutin;
+      if (!c) return;
+      const k = c.t / c.dur;
+      const a = k < 0.1 ? k / 0.1 : k > 0.85 ? (1 - k) / 0.15 : 1;
+      const cy = FH / 2;
+      const h = 48 * Math.min(1, k * 6);
+      g.save();
+      g.globalAlpha = a;
+      g.fillStyle = 'rgba(0,0,0,0.5)';
+      g.fillRect(0, 0, FW, FH);
+      const grad = g.createLinearGradient(0, cy - h / 2, 0, cy + h / 2);
+      grad.addColorStop(0, '#1a3aa8'); grad.addColorStop(0.5, '#3a7af0'); grad.addColorStop(1, '#1a3aa8');
+      g.fillStyle = grad;
+      g.fillRect(0, cy - h / 2, FW, h);
+      // 流れる線
+      g.fillStyle = 'rgba(255,255,255,0.7)';
+      for (let i = 0; i < 9; i++) {
+        const lx = ((i * 53 + c.t * 420) % (FW + 60)) - 30;
+        g.fillRect(FW - lx, cy - h / 2 + 4 + (i * 13) % Math.max(1, h - 8), 22, 1);
+      }
+      g.fillStyle = '#ffffff';
+      g.fillRect(0, cy - h / 2, FW, 1);
+      g.fillRect(0, cy + h / 2 - 1, FW, 1);
+      // キャラが左から滑り込む
+      const spr = MB.Sprites.get(c.u.sprite);
+      const sc = 2;
+      const sx = -40 + Math.min(1, k * 4) * 64;
+      g.beginPath(); g.rect(0, cy - h / 2, FW, h); g.clip();
+      g.drawImage(spr, Math.round(sx - spr.width), Math.round(cy - (spr.height * sc) / 2), spr.width * sc, spr.height * sc);
+      g.restore();
+      g.save();
+      g.globalAlpha = a;
+      g.textAlign = 'center';
+      g.textBaseline = 'middle';
+      const tx = FW / 2 + 22 + (1 - Math.min(1, k * 5)) * 60;
+      g.font = '15px "DotGothic16", monospace';
+      g.lineJoin = 'round'; g.lineWidth = 3; g.strokeStyle = '#000';
+      g.strokeText('会心の一撃！', tx, cy - (c.line ? 6 : 0));
+      g.fillStyle = '#ffe040';
+      g.fillText('会心の一撃！', tx, cy - (c.line ? 6 : 0));
+      if (c.line) {
+        g.font = '9px "DotGothic16", monospace';
+        g.strokeText(`${c.u.name}「${c.line}」`, tx, cy + 11);
+        g.fillStyle = '#ffffff';
+        g.fillText(`${c.u.name}「${c.line}」`, tx, cy + 11);
+      }
+      g.restore();
     }
 
     renderBanner(g) {
@@ -1306,6 +1527,47 @@
             g.lineWidth = 2;
             g.beginPath(); g.arc(e.x, e.y - 4, kk * 220, 0, Math.PI * 2); g.stroke();
           }
+          break;
+        }
+        case 'charge': {
+          // 力をためる：まわりから光が集まる
+          g.fillStyle = e.color;
+          for (let i = 0; i < 12; i++) {
+            const a = i / 12 * Math.PI * 2 + k * 3;
+            const r = 26 * (1 - k) + 3;
+            g.globalAlpha = 0.4 + 0.6 * k;
+            g.fillRect(Math.round(e.x + Math.cos(a) * r), Math.round(e.y - 6 + Math.sin(a) * r), 2, 2);
+          }
+          g.globalAlpha = 0.25 * k;
+          g.beginPath(); g.arc(e.x, e.y - 6, 10 + k * 6, 0, Math.PI * 2); g.fill();
+          break;
+        }
+        case 'rockfall': {
+          // 全体攻撃で降ってくる岩
+          const kk = clamp((e.t - (e.delay || 0)) / (e.dur - (e.delay || 0)), 0, 1);
+          if (kk <= 0) break;
+          const y = e.y - 60 * (1 - kk);
+          g.globalAlpha = kk > 0.8 ? (1 - kk) / 0.2 : 1;
+          g.fillStyle = '#8a6a48';
+          g.fillRect(Math.round(e.x) - 2, Math.round(y) - 2, 4, 4);
+          g.fillStyle = '#c8a878';
+          g.fillRect(Math.round(e.x) - 2, Math.round(y) - 2, 2, 2);
+          if (kk > 0.85) {
+            g.fillStyle = '#e0d0b0';
+            g.fillRect(Math.round(e.x) - 5, Math.round(e.y) + 1, 2, 1);
+            g.fillRect(Math.round(e.x) + 3, Math.round(e.y) + 1, 2, 1);
+          }
+          break;
+        }
+        case 'pillar': {
+          // 竜命：光の柱
+          g.globalAlpha = Math.sin(k * Math.PI) * 0.85;
+          const grad = g.createLinearGradient(e.x - 8, 0, e.x + 8, 0);
+          grad.addColorStop(0, 'rgba(255,230,120,0)');
+          grad.addColorStop(0.5, '#fff8c0');
+          grad.addColorStop(1, 'rgba(255,230,120,0)');
+          g.fillStyle = grad;
+          g.fillRect(e.x - 8, 0, 16, e.y + 8);
           break;
         }
         case 'beam': {

@@ -55,7 +55,8 @@
           <li>闘技場で3試合を勝ち抜きます。最終試合にはボスが出現。HPとアイテムは次の試合へ持ち越し（補充なし）。</li>
           <li>素早さの高い順に1人ずつ行動します。行動するたびに<b>行動力</b>を消費し、なくなるとその場で待機して次のキャラへ。</li>
           <li><b>レイン</b>だけを操作します。矢印キー（WASD）か、フィールドをクリック／タップで移動。移動は半歩単位で、半歩＝行動力1（1マス＝2）。ぶつかると攻撃（行動力 4）。木や岩も壊せます。</li>
-          <li><b>咆哮</b>：敵全体を2マス後ろへ吹き飛ばす。代わりに残りの行動力とHP30%を失う。</li>
+          <li>レインの切り札（手動のみ）<b>咆哮</b>：敵全体を2マス後ろへ吹き飛ばす／<b>竜命</b>：他の仲間のHPを全回復。どちらも残りの行動力とHP30%を失う（HPは1で止まる）。</li>
+          <li><b>オート</b>：その行動回の残りを自動で戦う（切り札は使わない）。</li>
           <li>ミア・アイシャ・ジルは自動で動きます。<b>スペースキー</b>か「ポーズ」で止めて、行動中の仲間の行動力でアイテムを使えます。</li>
         </ul>
       </details>
@@ -63,8 +64,8 @@
 
     <!-- ================= バトル画面 ================= -->
     <section id="battle-screen" hidden>
-      <div id="msg-window" class="win empty"><span id="msg-text"></span></div>
       <div id="battle-main">
+        <div id="left-col">
         <div id="field-wrap">
           <canvas id="field" width="704" height="736"></canvas>
           <div id="pause-badge" hidden>PAUSE</div>
@@ -75,6 +76,8 @@
               <button id="result-btn">編成画面にもどる</button>
             </div>
           </div>
+        </div>
+        <div id="log" class="win" aria-live="polite"></div>
         </div>
         <aside id="side">
           <div id="status-window" class="win">

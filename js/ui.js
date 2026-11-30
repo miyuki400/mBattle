@@ -1,6 +1,6 @@
 // =============================================================
 // mBattle - バトル画面のUI
-//  ・上部の一行メッセージ枠（攻撃・呪文・アイテム。味方は青、敵は赤）
+//  ・行動テキストはキャラの頭上（battle.js）。左下に直近3行のログ
 //  ・ステータス枠（HPゲージ）とコマンド枠
 //  ・試合の合間と最終結果の表示
 // =============================================================
@@ -12,8 +12,8 @@
   class BattleUI {
     constructor(onExit) {
       this.onExit = onExit;
-      this.msgEl = $('#msg-text');
-      this.msgWin = $('#msg-window');
+      this.logEl = $('#log');
+      this.logKey = '';
       this.statusEl = $('#status-list');
       this.itemsEl = $('#item-summary');
       this.cmdEl = $('#command-body');
@@ -24,9 +24,6 @@
       this.menu = null;          // {kind:'item'}
       this.cmdKey = '';
       this.statusKey = '';
-      this.msgTimer = null;
-      this.baseMsg = '';
-      this.baseTone = 'ally';
 
       this.cmdEl.onclick = (e) => {
         const btn = e.target.closest('button[data-act]');
@@ -40,7 +37,7 @@
         if (!u) return;
         if ((t.kind === 'allyUnit' && u.alive) || (t.kind === 'deadAlly' && !u.alive)) {
           if (this.battle.inRange(t, u)) this.battle.pickTarget(u);
-          else this.flashMessage('そこには届かない', 700, 'warn');
+          else this.battle.caption(this.battle.current, 'そこには届かない', 'warn', 1);
         }
       };
       this.speedBtn.onclick = () => {
@@ -61,43 +58,37 @@
       this.cmdKey = '';
       this.statusKey = '';
       this.resultEl.hidden = true;
-      this.showMessage('');
+      this.logKey = '';
       this.speedBtn.textContent = 'はやさ ×' + battle.speed;
     }
 
     get menuOpen() { return !!this.menu; }
     closeMenu() { this.menu = null; }
 
-    // ---------- メッセージ枠 ----------
-    // tone: 'ally'（青） / 'enemy'（赤） / 'warn'（注意）
-    showMessage(text, tone = 'ally') {
-      this.baseMsg = text || '';
-      if (text) this.baseTone = tone;
-      if (!this.msgTimer) this.setMsg(this.baseMsg, this.baseTone);
-    }
-
-    flashMessage(text, ms = 1000, tone = 'ally') {
-      if (tone === true) tone = 'warn';
-      clearTimeout(this.msgTimer);
-      this.setMsg(text, tone);
-      this.msgTimer = setTimeout(() => {
-        this.msgTimer = null;
-        this.setMsg(this.baseMsg, this.baseTone);
-      }, ms);
-    }
-
-    setMsg(text, tone = 'ally') {
-      this.msgEl.textContent = text;
-      this.msgWin.classList.toggle('empty', !text);
-      this.msgWin.classList.toggle('enemy', tone === 'enemy');
-      this.msgWin.classList.toggle('warn', tone === 'warn');
-    }
-
     // ---------- 毎フレーム ----------
     update(b) {
       this.renderStatus(b);
       this.renderCommands(b);
+      this.renderLog(b);
       this.pauseEl.hidden = !b.paused;
+    }
+
+    // 左下のログ（上が最新・3行）
+    renderLog(b) {
+      const key = b.logVer + ':' + b.log.length;
+      if (key === this.logKey) return;
+      this.logKey = key;
+      const fmt = (e) => {
+        const avg = (a) => Math.round(a.reduce((x, y) => x + y, 0) / a.length);
+        const parts = [];
+        if (e.dmg.length === 1) parts.push(`${e.dmg[0]}ダメージ`);
+        else if (e.dmg.length > 1) parts.push(`約${avg(e.dmg)}ダメージ`);
+        if (e.heal.length === 1) parts.push(`${e.heal[0]}回復`);
+        else if (e.heal.length > 1) parts.push(`約${avg(e.heal)}回復`);
+        if (!parts.length && e.miss) parts.push('ミス');
+        return `<div class="${e.side === 'enemy' ? 'enemy' : 'ally'}"><span>${esc(e.text)}</span><b>${parts.join('・')}</b></div>`;
+      };
+      this.logEl.innerHTML = b.log.slice(-3).reverse().map(fmt).join('');
     }
 
     // HPゲージ（行動力は数字で小さく）
@@ -134,7 +125,7 @@
       else state = 'auto';
       const apKey = cur ? Math.floor(cur.ap) : '';
       const itemKey = Object.values(b.items).join(',');
-      const key = [state, cur ? cur.uid : '-', apKey, itemKey, b.stage, b.round].join('#');
+      const key = [state, cur ? cur.uid : '-', apKey, itemKey, b.stage, b.round, state === 'hero' && b.isPinch()].join('#');
       if (key === this.cmdKey) return;
       this.cmdKey = key;
 
@@ -152,11 +143,16 @@
       } else if (state.startsWith('menu')) {
         html = this.renderMenu(b) + btn('back', 'もどる');
       } else if (state === 'hero') {
-        html = btn('roar', MB.ROAR.name, { disabled: b.player.u.ap < 1 }) +
+        const u = b.player.u;
+        const pinch = b.isPinch();
+        const sp = (id) => `<button data-act="special" data-arg="${id}" class="special ${pinch ? 'pinch' : ''}" ${u.ap < 1 ? 'disabled' : ''}>${MB.SPECIALS[id].name}</button>`;
+        html = sp('roar') + sp('dragonLife') +
+          btn('auto', 'オート') +
           btn('item', 'どうぐ', { disabled: !b.canUseItem() }) +
           btn('wait', 'たいき') +
-          `<p class="hint">矢印キー / クリックで移動（半歩＝行動力1）。ぶつかると攻撃（行動力${C.ATTACK_AP}）。木や岩も壊せる</p>` +
-          `<p class="hint">${MB.ROAR.name}：敵全体を2マス後ろへ吹き飛ばす。代わりに残りの行動力とHP${Math.round(MB.ROAR.hpCost * 100)}%を失う</p>`;
+          (pinch ? '<p class="hint pinch-text">ピンチ！ 切り札を使うなら今だ</p>' : '') +
+          `<p class="hint">矢印キー / クリックで移動（半歩＝行動力1）。ぶつかると攻撃（行動力${C.ATTACK_AP}。足りなければ弱い攻撃）。木や岩も壊せる</p>` +
+          `<p class="hint">${MB.SPECIALS.roar.name}：${MB.SPECIALS.roar.desc}／${MB.SPECIALS.dragonLife.name}：${MB.SPECIALS.dragonLife.desc}。どちらも残りの行動力とHP30%を失う（HPは1で止まる）。オートでは使わない</p>`;
       } else if (state === 'busy') {
         html = '<p class="hint">…</p>';
       } else if (state === 'paused') {
@@ -184,8 +180,15 @@
       const b = this.battle;
       if (!b) return;
       switch (act) {
-        case 'roar':
-          if (b.player) { const u = b.player.u; b.player.pending = () => b.roar(u); }
+        case 'special':
+          if (b.player) { const u = b.player.u; b.player.pending = () => b.special(u, arg); }
+          break;
+        case 'auto':
+          if (b.player) {
+            const u = b.player.u;
+            const P = b.player;
+            P.pending = async () => { await MB.AI.autoTurn(b, u); P.ended = true; };
+          }
           break;
         case 'item': this.menu = { kind: 'item' }; break;
         case 'back': this.menu = null; break;
@@ -235,12 +238,10 @@
     showStageClear(b) {
       return new Promise((resolve) => {
         const st = MB.STAGES[b.stage];
-        this.showMessage(`${st.title} しょうり！`, 'ally');
         this.openResult(`${st.title} しょうり！`, 'win-t',
           `HPとアイテムはそのまま次の試合へ持ち越し<br><small>${this.partyLine(b)}</small>`,
           'つぎの試合へ', () => {
             this.resultEl.hidden = true;
-            this.showMessage('');
             resolve();
           });
       });
@@ -248,10 +249,8 @@
 
     showResult(kind, b) {
       if (kind === 'champion') {
-        this.showMessage('闘技場を勝ち抜いた！', 'ally');
         this.openResult('闘技場制覇！', 'win-t', `― バトルエンド ―<br><small>${this.partyLine(b)}</small>`, '編成画面にもどる', this.onExit);
       } else {
-        this.showMessage('味方はすべて倒れた', 'enemy');
         this.openResult('ぜんめつ……', 'lose-t', `${esc(MB.STAGES[b.stage].title)}で敗退<br>― バトルエンド ―`, '編成画面にもどる', this.onExit);
       }
     }

@@ -15,9 +15,11 @@ MB.CONST = {
   TOP_MARGIN: 8,      // 最上段のキャラの頭がはみ出す分の余白（ドット）
   SCALE: 4,           // 描画倍率
   STEP_TIME: 0.075,   // 半歩の移動にかかる秒数
-  ATTACK_AP: 4,       // 体当たり攻撃の行動力
+  ATTACK_AP: 4,       // 体当たり攻撃の行動力（足りない時は残りの分だけ弱い攻撃）
   ITEM_AP: 4,         // アイテム使用の行動力
   LOW_HP: 0.3,        // これ未満で瀕死（赤く点滅）
+  PINCH: 0.3,         // 味方全体のHPがこれ以下でピンチ（咆哮・竜命が光る）
+  QUOTE_CHANCE: 0.35, // 呪文のとき、呪文名のかわりにセリフが出る確率
   MAX_ENEMY_PER_TYPE: 4,
 };
 
@@ -25,57 +27,77 @@ MB.CONST = {
 // type: single(単体) / area(範囲) / line(直線貫通) / all(相手全体)
 //       summon(召喚) / wall(目の前に障害物を作る)
 // target: enemy(相手側) / ally(味方側)
+// mood: セリフの種類（heal=回復 / attack=攻撃 / support=補助）
 MB.SPELLS = {
-  heal:      { name: 'ヒール',           type: 'single', target: 'ally',  range: 5, heal: 32, ap: 6,  color: '#7dffa0' },
-  brightRay: { name: 'ブライトレイ',     type: 'line',   target: 'enemy', length: 8, width: 1, power: 1.0, ap: 12, color: '#fff27a' },
-  sylph:     { name: '精霊召喚',         type: 'summon', target: 'ally',  unit: 'sylph', count: 1, max: 1, ap: 14, color: '#a0f0ff' },
-  shield:    { name: 'シールド',         type: 'wall',   target: 'ally',  ap: 6,  color: '#c8c8d8' },
-  flare:     { name: 'フレア',           type: 'single', target: 'enemy', range: 4, power: 1.0, ap: 8,  color: '#ff7a30' },
+  heal:      { name: 'ヒール',           type: 'single', target: 'ally',  range: 5, heal: 32, ap: 6,  color: '#7dffa0', mood: 'heal' },
+  brightRay: { name: 'ブライトレイ',     type: 'line',   target: 'enemy', length: 8, width: 1, power: 1.0, ap: 10, color: '#fff27a', mood: 'attack' },
+  sylph:     { name: '精霊召喚',         type: 'summon', target: 'ally',  unit: 'sylph', count: 1, max: 1, ap: 14, color: '#a0f0ff', mood: 'support' },
+  shield:    { name: 'シールド',         type: 'wall',   target: 'ally',  ap: 6,  color: '#c8c8d8', mood: 'support' },
+  flare:     { name: 'フレア',           type: 'single', target: 'enemy', range: 4, power: 1.0, ap: 8,  color: '#ff7a30', mood: 'attack' },
+  // 敵用
   darkFire:  { name: 'ダークフレイム',   type: 'single', target: 'enemy', range: 5, power: 0.85, ap: 8, color: '#c050ff' },
   darkRay:   { name: 'ダークレイ',       type: 'line',   target: 'enemy', length: 8, width: 1, power: 0.75, ap: 12, color: '#d060ff' },
+  darkHeal:  { name: 'ダークヒール',     type: 'single', target: 'ally',  range: 5, heal: 26, ap: 6, color: '#a0ffb0' },
+  stoneWall: { name: 'ストーンウォール', type: 'wall',   target: 'ally',  ap: 6, color: '#c8b8a0' },
   // ボス用
-  quake:     { name: 'グランドクエイク', type: 'all',    target: 'enemy', power: 0.6, ap: 12, color: '#d8a050' },
+  quake:     { name: 'グランドクエイク', type: 'all',    target: 'enemy', power: 0.54, ap: 12, color: '#ffb040' },
   deathRay:  { name: 'デスレイ',         type: 'line',   target: 'enemy', length: 9, width: 1.2, power: 1.1, ap: 10, color: '#ff4060' },
   imps:      { name: '魔獣召喚',         type: 'summon', target: 'ally',  unit: 'imp', count: 2, max: 2, ap: 10, color: '#ff80c0' },
 };
 
-// 弓（ジル）：8方向の直線上に敵がいて、間に何もない時だけ撃てる
+// 弓：8方向の直線上に敵がいて、間に何もない時だけ撃てる
 MB.BOW = { name: '弓', range: 7, ap: 5, power: 0.9, double: 0.3 };
+MB.ENEMY_BOW = { name: '弓', range: 6, ap: 5, power: 0.8, double: 0.12 };
 
-// 主人公の特別コマンド
-MB.ROAR = { name: '咆哮', push: 4, hpCost: 0.3 };   // 敵全体を4半歩（2マス）後方へ。残り行動力とHP30%を失う
+// 主人公の特別コマンド（手動のみの切り札。HPは1で止まる）
+MB.SPECIALS = {
+  roar:     { name: '咆哮', desc: '敵全体を2マス後方へ吹き飛ばす', push: 4, hpCost: 0.3 },
+  dragonLife: { name: '竜命', desc: '他の仲間のHPを全回復する', hpCost: 0.3 },
+};
+// ボスの「雄叫び」：HPが半分を切った最初の行動で1回だけ。味方全体を2マス後方へ
+MB.BOSS_ROAR = { name: '雄叫び', push: 4 };
 
 MB.AI_LABELS = {
   player: '操作', brute: '突撃', hitAndRun: 'ヒット＆アウェイ', wanderer: '気まぐれ', erratic: '飛びまわる',
-  caster: '呪文使い', sage: '呪文の達人', paladin: '攻撃＋回復', archer: '弓使い', boss: 'ボス',
+  caster: '呪文使い', sage: '攻撃呪文の達人', paladin: '攻撃＋回復', archer: '弓使い', healer: '回復役',
+  mason: '障害物づくり', boss: 'ボス',
 };
 
 // 味方（名前と人数は固定。能力値は編成画面で変更できる）
-// verb … 通常攻撃のときの表現（「レインがスライムに切りつけた」）
+//  verb  … 通常攻撃の表現（「レインがスライムに切りつけた」）
+//  crit  … 会心の一撃の確率（味方だけ。レインが最も高く、次にジル）
+//  quotes… 呪文や特技のときにときどき出るセリフ
 MB.PARTY = [
-  { id: 'rain',  name: 'レイン',   job: '主人公',     hp: 150, ap: 28, str: 28, def: 16, spd: 14, spells: [],                                 ai: 'player',  sprite: 'rain',  verb: '切りつけた', isHero: true, special: 'roar' },
-  { id: 'mia',   name: 'ミア',     job: '呪文の達人', hp: 85,  ap: 22, str: 10, def: 8,  spd: 13, spells: ['heal', 'brightRay', 'sylph', 'shield'], ai: 'sage',    sprite: 'mia',   verb: '杖で叩いた' },
-  { id: 'aisha', name: 'アイシャ', job: '剣と回復',   hp: 110, ap: 24, str: 21, def: 13, spd: 15, spells: ['flare', 'heal', 'shield'],          ai: 'paladin', sprite: 'aisha', verb: '斬りかかった' },
-  { id: 'jill',  name: 'ジル',     job: '弓使い',     hp: 95,  ap: 26, str: 19, def: 10, spd: 18, spells: [],                                 ai: 'archer',  sprite: 'jill',  verb: '短剣で突いた', bow: true },
+  { id: 'rain',  name: 'レイン',   job: '主人公',       hp: 150, ap: 28, str: 28, def: 16, spd: 14, spells: [],                          ai: 'player',  sprite: 'rain',  verb: '切りつけた', isHero: true,
+    crit: 0.15, quotes: { attack: ['うりゃー！', 'くらえっ！', 'これで終わりだ！'], special: ['うおおおおっ！', 'まだだ…まだ終わらない！'] } },
+  { id: 'mia',   name: 'ミア',     job: '攻撃呪文の達人', hp: 85,  ap: 24, str: 11, def: 8,  spd: 13, spells: ['brightRay', 'sylph', 'shield'], ai: 'sage',    sprite: 'mia',   verb: '杖で叩いた',
+    crit: 0.03, quotes: { attack: ['うちぬけー！', 'いっけー！', 'まとめて吹き飛べ！'], support: ['おねがい、力を貸して！', 'ここは通さないよ！'] } },
+  { id: 'aisha', name: 'アイシャ', job: '剣と回復',     hp: 110, ap: 24, str: 21, def: 13, spd: 15, spells: ['flare', 'heal', 'shield'],   ai: 'paladin', sprite: 'aisha', verb: '斬りかかった',
+    crit: 0.05, quotes: { attack: ['えいっ！', '燃えちゃえ！'], heal: ['だいじょうぶかな', 'いま治すね'], support: ['ここで食い止める！'] } },
+  { id: 'jill',  name: 'ジル',     job: '弓と回復',     hp: 95,  ap: 32, str: 19, def: 10, spd: 18, spells: ['heal'],                      ai: 'archer',  sprite: 'jill',  verb: '短剣で突いた', bow: 'ally',
+    crit: 0.1, quotes: { attack: ['これでどう？', 'ねらい撃ち！'], heal: ['がんばって！', 'もう少しよ！', 'まかせて！'] } },
 ];
 
-// 敵（counts = [1戦目, 2戦目, 3戦目] の出現数）
+// 敵（counts = [第１試合, 第２試合, 最終試合] の出現数）
 MB.ENEMY_TYPES = [
   { id: 'slime',    name: 'スライム',     hp: 45, ap: 14, str: 13, def: 6,  spd: 6,  spells: [], ai: 'wanderer',  sprite: 'slime',    verb: '体当たりした',   counts: [2, 1, 0] },
-  { id: 'goblin',   name: 'ゴブリン',     hp: 60, ap: 18, str: 16, def: 10, spd: 12, spells: [], ai: 'hitAndRun', sprite: 'goblin',   verb: '襲い掛かった',   counts: [1, 2, 1] },
-  { id: 'bat',      name: 'ナイトバット', hp: 36, ap: 26, str: 11, def: 5,  spd: 22, spells: [], ai: 'erratic',   sprite: 'bat',      verb: '噛みついた',     counts: [0, 2, 0] },
-  { id: 'skeleton', name: 'スケルトン',   hp: 85, ap: 16, str: 20, def: 14, spd: 9,  spells: [], ai: 'brute',     sprite: 'skeleton', verb: '切りつけた',     counts: [0, 1, 0],
+  { id: 'goblin',   name: 'ゴブリン',     hp: 60, ap: 18, str: 16, def: 10, spd: 12, spells: [], ai: 'hitAndRun', sprite: 'goblin',   verb: '襲い掛かった',   counts: [1, 1, 1] },
+  { id: 'shaman',   name: 'ロックシャーマン', hp: 52, ap: 18, str: 10, def: 9, spd: 11, spells: ['stoneWall'], ai: 'mason', sprite: 'shaman', verb: '石で殴った', counts: [1, 0, 1] },
+  { id: 'bat',      name: 'ナイトバット', hp: 36, ap: 26, str: 11, def: 5,  spd: 22, spells: [], ai: 'erratic',   sprite: 'bat',      verb: '噛みついた',     counts: [0, 1, 0] },
+  { id: 'archerG',  name: 'ゴブリンアーチャー', hp: 50, ap: 22, str: 15, def: 8, spd: 14, spells: [], ai: 'archer', sprite: 'goblinArcher', verb: '短剣で刺した', bow: 'enemy', counts: [0, 1, 1] },
+  { id: 'skeleton', name: 'スケルトン',   hp: 85, ap: 16, str: 20, def: 14, spd: 9,  spells: [], ai: 'brute',     sprite: 'skeleton', verb: '切りつけた',     counts: [0, 1, 1],
     heavy: [{ name: '強打', chance: 0.3, power: 1.5, knock: 2 }] },
   { id: 'darkmage', name: 'ダークメイジ', hp: 55, ap: 20, str: 10, def: 8,  spd: 13, spells: ['darkFire', 'darkRay'], ai: 'caster', sprite: 'darkmage', verb: '杖で叩いた', counts: [0, 1, 1] },
+  { id: 'priest',   name: 'ダークプリースト', hp: 60, ap: 20, str: 11, def: 9, spd: 10, spells: ['darkHeal'], ai: 'healer', sprite: 'darkpriest', verb: '杖で叩いた', counts: [0, 1, 1] },
 ];
 
-// 3戦目のボス（2×2マス）
+// 最終試合のボス（2×2マス）
 //  強打：1マス吹き飛ばす / 豪打：何かにぶつかるまで吹き飛ばす
-//  HPが半分を切ると「デスレイ」「魔獣召喚」を使い、行動力も増えて必死にあがく
+//  HPが半分を切ると、最初の行動で「雄叫び」。その後「デスレイ」「魔獣召喚」で必死にあがく
 MB.BOSS = {
   id: 'ogre', name: 'オーガロード', hp: 420, ap: 24, str: 30, def: 18, spd: 10, size: 4,
   spells: ['quake', 'deathRay', 'imps'], desperate: ['deathRay', 'imps'],
-  ai: 'boss', sprite: 'ogre', verb: '棍棒を振り下ろした', boss: true,
+  ai: 'boss', sprite: 'ogre', verb: '豪腕を振り下ろした', boss: true,
   heavy: [
     { name: '豪打', chance: 0.12, power: 1.8, knock: 'wall' },
     { name: '強打', chance: 0.25, power: 1.5, knock: 2 },
@@ -88,13 +110,13 @@ MB.SUMMONS = {
   imp:   { id: 'imp',   name: 'インプ', hp: 34, ap: 20, str: 13, def: 6, spd: 15, spells: [], ai: 'erratic', sprite: 'imp',   verb: '引っかいた',     summon: true },
 };
 
-// 障害物（HPがあり、敵も味方も攻撃できる。0になると壊れて通れる）
+// 障害物（HPがあり、敵も味方もぶつかって攻撃できる。0になると壊れて通れる）
 MB.OBJECTS = {
   tree:  { id: 'tree', name: '木', hp: 40, ap: 0, str: 0, def: 4, spd: 0, sprite: 'tree' },
   rock:  { id: 'rock', name: '岩', hp: 30, ap: 0, str: 0, def: 6, spd: 0, sprite: 'rock' },
 };
 
-// アイテム（3戦の間、補充されない）
+// アイテム（3試合の間、補充されない）
 // target: ally(生存中の味方) / dead(倒れた味方) / point(地点) / wall(行動中のキャラの目の前に岩)
 MB.ITEMS = {
   potion:   { name: 'ポーション',       target: 'ally',  heal: 40,  desc: 'HPを40回復', count: 4 },
