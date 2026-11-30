@@ -27,17 +27,18 @@
     '.kHHHHHHhSSSShHH',
     '.kHHHHHhSSSSSShH',
     '.kHHHHhSSSSSSSSh',
-    '.kHHHkSSSSSSSSSS',
-    '.kHHkSSkkkkSSSSS',
-    '.kHHkSkWWWWkSSSS',
-    '.kHkSSkWEEWkSSSS',
-    '.kHkSSkWEBEkSSSS',
-    '.kHkSSkWEEEkSSSS',
-    '.kHkSsSkkkkSSSSS',
-    '.kHHkSSSSSSSSSSS',
-    '..kHkssSSSSSSSSS',
-    '..kHHkSSSSSSSSSS',
-    '...kHkSSSSSSSSkk',
+    // 目：縦長の黒目。右上が三角に欠けて白く光る（90年代アニメ風）
+    '.kHHHkSkkkkSSSSS',
+    '.kHHkSkEEBBkSSSS',
+    '.kHHkSkEEBEkSSSS',
+    '.kHkSSkEEEEkSSSS',
+    '.kHkSSkEEEEkSSSS',
+    '.kHkSSkEeeEkSSSS',
+    '.kHkSsSkEEkSSSSS',
+    '..kHkssSkkSSSSSS',
+    '..kHHkssSSSSSSSS',
+    '...kHkSSSSSSSkSS',
+    '...kkSSSSSSSSSkk',
     '....kkSSSSSSSSSS',
     '......kkSSSSSSSS',
     '........kkkSSSSS',
@@ -56,6 +57,9 @@
     const half = FACE_BASE.slice();
     if (editHalf) editHalf(half);
     const full = mirror(half);
+    // 右目の光も左目と同じ向き（右上）にそろえる
+    put(full, 14, 20, 'kEEBBk');
+    put(full, 15, 20, 'kEEBEk');
     if (editFull) editFull(full);
     return full;
   }
@@ -183,8 +187,7 @@
       put(h, 3, 0, '..kHHHHHHHHHHHHH');
       put(h, 7, 0, '.kRRRRRRRRRRRRRR');
       put(h, 8, 0, '.kRrRRRRRRRRRRRR');
-      put(h, 14, 0, '.kHHkSkkkkkSSSSS');
-      put(h, 13, 0, '.kHHHkSSSSSSSSSS');
+      put(h, 12, 0, '.kHHHHhkkkkkSSSh');   // きりっとした眉
     }, (f) => {
       // はちまきの結び目と端（右側だけ）
       put(f, 8, 29, 'kRk');
@@ -470,10 +473,10 @@
     mia:      { t: 'mia',   c: { k: '#000', P: '#f890b8', p: '#c05880', Y: '#fff070', S: '#f8d0b0', W: '#f8f8ff', w: '#b8c0e0' } },
     aisha:    { t: 'aisha', c: { k: '#000', Y: '#f8d850', y: '#c09820', R: '#e04050', r: '#a02030', S: '#f8c8a0', M: '#c8d0e8', B: '#7a4a28', W: '#e8f0ff' } },
     jill:     { t: 'jill',  c: { k: '#000', F: '#f04848', G: '#48a850', g: '#2a7038', H: '#c07040', h: '#7a4020', S: '#f0c090', A: '#689840', Q: '#a06830', W: '#f0f0f0', B: '#6a4020', L: '#504030', w: '#c09060' } },
-    face_rain:  { t: 'faceRain',  w: 32, h: 32, c: { k: '#000', H: '#a8582a', h: '#6a3418', R: '#e83838', r: '#a01818', S: '#f8c898', s: '#f09080', W: '#ffffff', E: '#3050a0', B: '#ffffff', C: '#3870e0', c: '#2048a0' } },
-    face_mia:   { t: 'faceMia',   w: 32, h: 32, c: { k: '#000', H: '#f890b8', h: '#c05880', Y: '#fff070', S: '#f8d8c0', s: '#f8a0a8', W: '#ffffff', E: '#a03880', B: '#ffffff', C: '#f8f8ff', c: '#b8c0e0' } },
-    face_aisha: { t: 'faceAisha', w: 32, h: 32, c: { k: '#000', H: '#f8d850', h: '#c09820', R: '#e04050', S: '#f8d0a8', s: '#f8a090', W: '#ffffff', E: '#2878c8', B: '#ffffff', C: '#e04050', c: '#a02030', M: '#c8d0e8' } },
-    face_jill:  { t: 'faceJill',  w: 32, h: 32, c: { k: '#000', H: '#c07040', h: '#7a4020', G: '#48a850', g: '#2a7038', F: '#f04848', S: '#f0c090', s: '#f09878', W: '#ffffff', E: '#2a7a3a', B: '#ffffff', C: '#689840', c: '#3a6a28' } },
+    face_rain:  { t: 'faceRain',  w: 32, h: 32, c: { k: '#000', H: '#a8582a', h: '#6a3418', R: '#e83838', r: '#a01818', S: '#f8c898', s: '#f09080', E: '#101830', e: '#3868c8', B: '#ffffff', C: '#3870e0', c: '#2048a0' } },
+    face_mia:   { t: 'faceMia',   w: 32, h: 32, c: { k: '#000', H: '#f890b8', h: '#c05880', Y: '#fff070', S: '#f8d8c0', s: '#f8a0a8', E: '#301020', e: '#c04890', B: '#ffffff', C: '#f8f8ff', c: '#b8c0e0' } },
+    face_aisha: { t: 'faceAisha', w: 32, h: 32, c: { k: '#000', H: '#f8d850', h: '#c09820', R: '#e04050', S: '#f8d0a8', s: '#f8a090', E: '#0c2040', e: '#3090e0', B: '#ffffff', C: '#e04050', c: '#a02030', M: '#c8d0e8' } },
+    face_jill:  { t: 'faceJill',  w: 32, h: 32, c: { k: '#000', H: '#c07040', h: '#7a4020', G: '#48a850', g: '#2a7038', F: '#f04848', S: '#f0c090', s: '#f09878', E: '#102818', e: '#38a050', B: '#ffffff', C: '#689840', c: '#3a6a28' } },
     slime:    { t: 'slime', c: { k: '#000', G: '#48d068', g: '#208840', W: '#e0ffe0' } },
     goblin:   { t: 'goblin', c: { k: '#000', G: '#78c048', E: '#ff3030', t: '#f8f0d0', B: '#9a6a38', b: '#5a3a18', S: '#78c048', W: '#a07040', w: '#806030' } },
     bat:      { t: 'bat',   c: { k: '#000', P: '#7850c0', p: '#4a2c88', E: '#ff4040', W: '#ffffff' } },
