@@ -1341,7 +1341,7 @@
       const k = c.t / c.dur;
       const a = k < 0.1 ? k / 0.1 : k > 0.85 ? (1 - k) / 0.15 : 1;
       const cy = FH / 2;
-      const h = 48 * Math.min(1, k * 6);
+      const h = 56 * Math.min(1, k * 6);
       g.save();
       g.globalAlpha = a;
       g.fillStyle = 'rgba(0,0,0,0.5)';
@@ -1373,7 +1373,7 @@
       g.globalAlpha = a;
       g.textAlign = 'center';
       g.textBaseline = 'middle';
-      const tx = FW / 2 + 22 + (1 - Math.min(1, k * 5)) * 60;
+      const tx = FW / 2 + 32 + (1 - Math.min(1, k * 5)) * 60;
       g.font = '15px "DotGothic16", monospace';
       g.lineJoin = 'round'; g.lineWidth = 3; g.strokeStyle = '#000';
       g.strokeText('会心の一撃！', tx, cy - (c.line ? 6 : 0));

@@ -53,13 +53,45 @@
     const row = rows[r].padEnd(c + str.length, '.');
     rows[r] = row.slice(0, c) + str + row.slice(c + str.length);
   }
-  function face(editHalf, editFull) {
-    const half = FACE_BASE.slice();
-    if (editHalf) editHalf(half);
-    const full = mirror(half);
+  // 髪のボリューム：頭のてっぺん（新しい座標の0〜12行目、左半分20列）
+  const HAIR_CROWN = [
+    '..........kkkkkkkkkk',
+    '.......kkkHHHHHHHHHH',
+    '.....kkHHHHHHHHHHHHH',
+    '....kHHHHHHhHHHHHHHH',
+    '...kHHHHHHhHHHHHHHHH',
+    '..kHHHHHHhHHHHHHhHHH',
+    '..kHHHHHhHHHHHHhHHHH',
+    '.kHHHHHhHHHHHHhHHHHH',
+    '.kHHHHhHHHHHHhHHHHHH',
+    'kHHHHhHHHHHHhHHHHHHH',
+    'kHHHhHHHHHHhHHHHhHHH',
+    'kHHHhHHHHHhHHHHhHHHH',
+    'kHHhHHHHHhHHHHhHHHHH',
+  ];
+  // 顔の横に広がる髪（もとの9行目以降の左端6列を差しかえる）
+  const SIDE_HAIR = {
+    9: 'kHHhHH', 10: 'kHHhHH', 11: 'kHhHHH', 12: 'kHhHHH', 13: 'kHhHHk', 14: 'kHhHHk',
+    15: 'kHhHHk', 16: 'kHhHk.', 17: 'kHhHk.', 18: 'kHHhk.', 19: '.kHHk.', 20: '.kHhk.',
+    21: '.kHHk.', 22: '..kHk.', 23: '..kk..',
+  };
+  // 顔（40×36）：もとの32×32の顔に、頭の上と左右へ髪を足して大きくする
+  //  editOld  … もとの座標（左半分16列・32行）での描きかえ（眉・長い髪・肩など）
+  //  editNew  … 新しい座標（左半分20列・36行）での描きかえ（帽子・リボンなど）
+  //  editFull … 左右反転したあと（40列）の描きかえ（左右非対称の飾り）
+  function face(editOld, editNew, editFull) {
+    const old = FACE_BASE.slice();
+    if (editOld) editOld(old);
+    const half = HAIR_CROWN.slice();
+    for (let r = 9; r < 32; r++) {
+      const side = SIDE_HAIR[r] || '......';
+      half.push(side + old[r].padEnd(16, '.').slice(2));
+    }
+    if (editNew) editNew(half);
+    const full = half.map((r) => { const h = r.padEnd(20, '.').slice(0, 20); return h + h.split('').reverse().join(''); });
     // 右目の光も左目と同じ向き（右上）にそろえる
-    put(full, 14, 20, 'kEEBBk');
-    put(full, 15, 20, 'kEEBEk');
+    put(full, 18, 24, 'kEEBBk');
+    put(full, 19, 24, 'kEEBEk');
     if (editFull) editFull(full);
     return full;
   }
@@ -179,57 +211,65 @@
     ],
 
     // ---------------- 顔（カットイン） ----------------
-    faceRain: face((h) => {
-      // ツンツン頭＋赤いはちまき、きりっとした眉
-      put(h, 0, 0, '......k....k....');
-      put(h, 1, 0, '....kkHk..kHk..k');
-      put(h, 2, 0, '...kHHHHkkHHHkkH');
-      put(h, 3, 0, '..kHHHHHHHHHHHHH');
-      put(h, 7, 0, '.kRRRRRRRRRRRRRR');
-      put(h, 8, 0, '.kRrRRRRRRRRRRRR');
-      put(h, 12, 0, '.kHHHHhkkkkkSSSh');   // きりっとした眉
+    faceRain: face((o) => {
+      put(o, 12, 0, '.kHHHHhkkkkkSSSh');   // きりっとした眉
+    }, (h) => {
+      // ツンツン頭＋赤いはちまき
+      put(h, 0, 0, '.....k....k....k...k');
+      put(h, 1, 0, '....kHk..kHk..kHk.kH');
+      put(h, 2, 0, '...kHHHkkHHHkkHHHkHH');
+      put(h, 3, 0, '..kHHHHHHHHHHHHHHHHH');
+      put(h, 4, 0, '.kHHHHHHhHHHHHHHHHHH');
+      put(h, 10, 0, 'kRRRRRRRRRRRRRRRRRRR');
+      put(h, 11, 0, 'kRrRRRRRRRRRRRRRRRRR');
     }, (f) => {
       // はちまきの結び目と端（右側だけ）
-      put(f, 8, 29, 'kRk');
-      put(f, 9, 28, 'kRRk');
-      put(f, 10, 29, 'kRk');
-      put(f, 11, 30, 'kk');
+      put(f, 10, 37, 'kRk');
+      put(f, 11, 36, 'kRRk');
+      put(f, 12, 37, 'kRRk');
+      put(f, 13, 38, 'kk');
     }),
-    faceMia: face((h) => {
-      // 二つ結びのリボン＋長い髪
-      put(h, 0, 0, '..kk............');
-      put(h, 1, 0, '.kYYk...kkkkkkkk');
-      put(h, 2, 0, '.kYYYkkkHHHHHHHH');
-      put(h, 3, 0, '..kYkHHHHHHHHHHH');
-      for (let r = 20; r < 32; r++) put(h, r, 0, r < 28 ? '.kHHk' : 'kHHHk');
-      put(h, 21, 5, 'ss');
+    faceMia: face((o) => {
+      put(o, 21, 5, 'ss');
+    }, (h) => {
+      // 二つ結びのリボン＋腰まである長い髪
+      put(h, 0, 0, '.kk.......');
+      put(h, 1, 0, 'kYYk......');
+      put(h, 2, 0, 'kYYYk.....');
+      put(h, 3, 0, '.kYYk.....');
+      put(h, 4, 0, '..kk.');
+      for (let r = 24; r < 36; r++) put(h, r, 0, r < 33 ? 'kHHhHk' : 'kHhHHk');
     }),
-    faceAisha: face((h) => {
-      // 金髪に赤いカチューシャ、銀の肩当て
-      put(h, 4, 0, '...kRRRRRRRRRRRR');
-      put(h, 5, 0, '..kRRRRRRRRRRRRR');
-      put(h, 28, 0, '.....kkMMMMMkkkk');
-      put(h, 29, 0, '...kkMMMMMMMCCCC');
-      put(h, 30, 0, '..kMMMMMMMMCCCCC');
+    faceAisha: face((o) => {
+      put(o, 28, 0, '.....kkMMMMMkkkk');
+      put(o, 29, 0, '...kkMMMMMMMCCCC');
+      put(o, 30, 0, '..kMMMMMMMMCCCCC');
+    }, (h) => {
+      // 金髪に赤いカチューシャ
+      put(h, 7, 1, 'kRRRRRRRRRRRRRRRRRR');
+      put(h, 8, 1, 'kRRRRRRRRRRRRRRRRRR');
     }),
-    faceJill: face((h) => {
-      // 緑の帽子（つば付き）
-      put(h, 1, 0, '......kkkkkkkkkk');
-      put(h, 2, 0, '....kkGGGGGGGGGG');
-      put(h, 3, 0, '...kGGGGGGGGGGGG');
-      put(h, 4, 0, '..kGGGgGGGGGGGGG');
-      put(h, 5, 0, '..kGGgGGGGGGGGGG');
-      put(h, 6, 0, '.kGGGGGGGGGGGGGG');
-      put(h, 7, 0, 'kggggggggggggggg');
-      put(h, 8, 0, '.kkkkkkkkkkkkkkk');
+    faceJill: face(null, (h) => {
+      // 緑の帽子（つば付き）。帽子の下から髪がはみ出る
+      put(h, 0, 0, '....................');
+      put(h, 1, 0, '.........kkkkkkkkkkk');
+      put(h, 2, 0, '.......kkGGGGGGGGGGG');
+      put(h, 3, 0, '.....kkGGGGGGGGGGGGG');
+      put(h, 4, 0, '....kGGGGGgGGGGGGGGG');
+      put(h, 5, 0, '...kGGGGgGGGGGGGGGGG');
+      put(h, 6, 0, '...kGGGgGGGGGGGGGGGG');
+      put(h, 7, 0, '..kGGGGGGGGGGGGGGGGG');
+      put(h, 8, 0, 'kggggggggggggggggggg');
+      put(h, 9, 0, '.kkkkkkkkkkkkkkkkkkk');
+      put(h, 10, 0, 'kHHHhHHHHHHhHHHHhHHH');
     }, (f) => {
       // 帽子の赤い羽根（右側だけ）
-      put(f, 0, 24, '...kk');
-      put(f, 1, 23, '..kFFk');
-      put(f, 2, 22, '..kFFk');
-      put(f, 3, 21, '..kFFk');
-      put(f, 4, 21, '.kFFk');
-      put(f, 5, 21, 'kFk');
+      put(f, 0, 30, '...kk');
+      put(f, 1, 29, '..kFFk');
+      put(f, 2, 28, '..kFFk');
+      put(f, 3, 27, '..kFFk');
+      put(f, 4, 27, '.kFFk');
+      put(f, 5, 27, 'kFk');
     }),
 
     // ---------------- 敵（正面） ----------------
@@ -473,10 +513,10 @@
     mia:      { t: 'mia',   c: { k: '#000', P: '#f890b8', p: '#c05880', Y: '#fff070', S: '#f8d0b0', W: '#f8f8ff', w: '#b8c0e0' } },
     aisha:    { t: 'aisha', c: { k: '#000', Y: '#f8d850', y: '#c09820', R: '#e04050', r: '#a02030', S: '#f8c8a0', M: '#c8d0e8', B: '#7a4a28', W: '#e8f0ff' } },
     jill:     { t: 'jill',  c: { k: '#000', F: '#f04848', G: '#48a850', g: '#2a7038', H: '#c07040', h: '#7a4020', S: '#f0c090', A: '#689840', Q: '#a06830', W: '#f0f0f0', B: '#6a4020', L: '#504030', w: '#c09060' } },
-    face_rain:  { t: 'faceRain',  w: 32, h: 32, c: { k: '#000', H: '#a8582a', h: '#6a3418', R: '#e83838', r: '#a01818', S: '#f8c898', s: '#f09080', E: '#101830', e: '#3868c8', B: '#ffffff', C: '#3870e0', c: '#2048a0' } },
-    face_mia:   { t: 'faceMia',   w: 32, h: 32, c: { k: '#000', H: '#f890b8', h: '#c05880', Y: '#fff070', S: '#f8d8c0', s: '#f8a0a8', E: '#301020', e: '#c04890', B: '#ffffff', C: '#f8f8ff', c: '#b8c0e0' } },
-    face_aisha: { t: 'faceAisha', w: 32, h: 32, c: { k: '#000', H: '#f8d850', h: '#c09820', R: '#e04050', S: '#f8d0a8', s: '#f8a090', E: '#0c2040', e: '#3090e0', B: '#ffffff', C: '#e04050', c: '#a02030', M: '#c8d0e8' } },
-    face_jill:  { t: 'faceJill',  w: 32, h: 32, c: { k: '#000', H: '#c07040', h: '#7a4020', G: '#48a850', g: '#2a7038', F: '#f04848', S: '#f0c090', s: '#f09878', E: '#102818', e: '#38a050', B: '#ffffff', C: '#689840', c: '#3a6a28' } },
+    face_rain:  { t: 'faceRain',  w: 40, h: 36, c: { k: '#000', H: '#a8582a', h: '#6a3418', R: '#e83838', r: '#a01818', S: '#f8c898', s: '#f09080', E: '#101830', e: '#3868c8', B: '#ffffff', C: '#3870e0', c: '#2048a0' } },
+    face_mia:   { t: 'faceMia',   w: 40, h: 36, c: { k: '#000', H: '#f890b8', h: '#c05880', Y: '#fff070', S: '#f8d8c0', s: '#f8a0a8', E: '#301020', e: '#c04890', B: '#ffffff', C: '#f8f8ff', c: '#b8c0e0' } },
+    face_aisha: { t: 'faceAisha', w: 40, h: 36, c: { k: '#000', H: '#f8d850', h: '#c09820', R: '#e04050', S: '#f8d0a8', s: '#f8a090', E: '#0c2040', e: '#3090e0', B: '#ffffff', C: '#e04050', c: '#a02030', M: '#c8d0e8' } },
+    face_jill:  { t: 'faceJill',  w: 40, h: 36, c: { k: '#000', H: '#c07040', h: '#7a4020', G: '#48a850', g: '#2a7038', F: '#f04848', S: '#f0c090', s: '#f09878', E: '#102818', e: '#38a050', B: '#ffffff', C: '#689840', c: '#3a6a28' } },
     slime:    { t: 'slime', c: { k: '#000', G: '#48d068', g: '#208840', W: '#e0ffe0' } },
     goblin:   { t: 'goblin', c: { k: '#000', G: '#78c048', E: '#ff3030', t: '#f8f0d0', B: '#9a6a38', b: '#5a3a18', S: '#78c048', W: '#a07040', w: '#806030' } },
     bat:      { t: 'bat',   c: { k: '#000', P: '#7850c0', p: '#4a2c88', E: '#ff4040', W: '#ffffff' } },
