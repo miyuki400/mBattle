@@ -1359,12 +1359,15 @@
       g.fillStyle = '#ffffff';
       g.fillRect(0, cy - h / 2, FW, 1);
       g.fillRect(0, cy + h / 2 - 1, FW, 1);
-      // キャラが左から滑り込む
-      const spr = MB.Sprites.get(c.u.sprite);
-      const sc = 2;
-      const sx = -40 + Math.min(1, k * 4) * 64;
+      // 顔のドット絵が左から滑り込む（顔がないキャラはキャラチップ）
+      const faceId = 'face_' + c.u.id;
+      const hasFace = MB.Sprites.has(faceId);
+      const spr = MB.Sprites.get(hasFace ? faceId : c.u.sprite);
+      const sc = hasFace ? 1.5 : 2;
+      const sw = spr.width * sc, sh = spr.height * sc;
+      const sx = -sw + Math.min(1, k * 4) * (sw + 14);
       g.beginPath(); g.rect(0, cy - h / 2, FW, h); g.clip();
-      g.drawImage(spr, Math.round(sx - spr.width), Math.round(cy - (spr.height * sc) / 2), spr.width * sc, spr.height * sc);
+      g.drawImage(spr, Math.round(sx), Math.round(cy - sh / 2), sw, sh);
       g.restore();
       g.save();
       g.globalAlpha = a;

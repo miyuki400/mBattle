@@ -10,6 +10,55 @@
   function mirror(half) {
     return half.map((r) => { const h = r.padEnd(16, '.').slice(0, 16); return h + h.split('').reverse().join(''); });
   }
+  // ---------------- カットイン用の顔（32×32） ----------------
+  // 左半分を描いて左右反転。キャラごとに一部の行を描きかえ、
+  // 左右非対称の飾り（はちまきの端・羽根など）は反転後に上書きする
+  const FACE_BASE = [
+    '................',
+    '........kkkkkkkk',
+    '.....kkkHHHHHHHH',
+    '....kHHHHHHHHHHH',
+    '...kHHHHHHHHHHHH',
+    '..kHHHHHhHHHHHHH',
+    '..kHHHHhHHHHHHHH',
+    '.kHHHHhHHHHHHHHH',
+    '.kHHHhHHHHhHHHHH',
+    '.kHHHHHHHhSSHHHH',
+    '.kHHHHHHhSSSShHH',
+    '.kHHHHHhSSSSSShH',
+    '.kHHHHhSSSSSSSSh',
+    '.kHHHkSSSSSSSSSS',
+    '.kHHkSSkkkkSSSSS',
+    '.kHHkSkWWWWkSSSS',
+    '.kHkSSkWEEWkSSSS',
+    '.kHkSSkWEBEkSSSS',
+    '.kHkSSkWEEEkSSSS',
+    '.kHkSsSkkkkSSSSS',
+    '.kHHkSSSSSSSSSSS',
+    '..kHkssSSSSSSSSS',
+    '..kHHkSSSSSSSSSS',
+    '...kHkSSSSSSSSkk',
+    '....kkSSSSSSSSSS',
+    '......kkSSSSSSSS',
+    '........kkkSSSSS',
+    '.......kCCCkSSSS',
+    '.....kkCCCCCkkkk',
+    '...kkCCCCCCCCCCC',
+    '..kCCCCcCCCCCCCC',
+    '.kCCCCCCCCCCCCCC',
+  ];
+  // rows の r 行 c 列から str を書き込む
+  function put(rows, r, c, str) {
+    const row = rows[r].padEnd(c + str.length, '.');
+    rows[r] = row.slice(0, c) + str + row.slice(c + str.length);
+  }
+  function face(editHalf, editFull) {
+    const half = FACE_BASE.slice();
+    if (editHalf) editHalf(half);
+    const full = mirror(half);
+    if (editFull) editFull(full);
+    return full;
+  }
   // 敵の人型は「体13列 + 武器3列」で組み立てる
   function combine(body, weapon) {
     return body.map((r, i) => r.padEnd(13, '.').slice(0, 13) + (weapon[i] || '...').padEnd(3, '.').slice(0, 3));
@@ -124,6 +173,61 @@
       '...kBBBkkBBBk...',
       '...kkkkkkkkkk...',
     ],
+
+    // ---------------- 顔（カットイン） ----------------
+    faceRain: face((h) => {
+      // ツンツン頭＋赤いはちまき、きりっとした眉
+      put(h, 0, 0, '......k....k....');
+      put(h, 1, 0, '....kkHk..kHk..k');
+      put(h, 2, 0, '...kHHHHkkHHHkkH');
+      put(h, 3, 0, '..kHHHHHHHHHHHHH');
+      put(h, 7, 0, '.kRRRRRRRRRRRRRR');
+      put(h, 8, 0, '.kRrRRRRRRRRRRRR');
+      put(h, 14, 0, '.kHHkSkkkkkSSSSS');
+      put(h, 13, 0, '.kHHHkSSSSSSSSSS');
+    }, (f) => {
+      // はちまきの結び目と端（右側だけ）
+      put(f, 8, 29, 'kRk');
+      put(f, 9, 28, 'kRRk');
+      put(f, 10, 29, 'kRk');
+      put(f, 11, 30, 'kk');
+    }),
+    faceMia: face((h) => {
+      // 二つ結びのリボン＋長い髪
+      put(h, 0, 0, '..kk............');
+      put(h, 1, 0, '.kYYk...kkkkkkkk');
+      put(h, 2, 0, '.kYYYkkkHHHHHHHH');
+      put(h, 3, 0, '..kYkHHHHHHHHHHH');
+      for (let r = 20; r < 32; r++) put(h, r, 0, r < 28 ? '.kHHk' : 'kHHHk');
+      put(h, 21, 5, 'ss');
+    }),
+    faceAisha: face((h) => {
+      // 金髪に赤いカチューシャ、銀の肩当て
+      put(h, 4, 0, '...kRRRRRRRRRRRR');
+      put(h, 5, 0, '..kRRRRRRRRRRRRR');
+      put(h, 28, 0, '.....kkMMMMMkkkk');
+      put(h, 29, 0, '...kkMMMMMMMCCCC');
+      put(h, 30, 0, '..kMMMMMMMMCCCCC');
+    }),
+    faceJill: face((h) => {
+      // 緑の帽子（つば付き）
+      put(h, 1, 0, '......kkkkkkkkkk');
+      put(h, 2, 0, '....kkGGGGGGGGGG');
+      put(h, 3, 0, '...kGGGGGGGGGGGG');
+      put(h, 4, 0, '..kGGGgGGGGGGGGG');
+      put(h, 5, 0, '..kGGgGGGGGGGGGG');
+      put(h, 6, 0, '.kGGGGGGGGGGGGGG');
+      put(h, 7, 0, 'kggggggggggggggg');
+      put(h, 8, 0, '.kkkkkkkkkkkkkkk');
+    }, (f) => {
+      // 帽子の赤い羽根（右側だけ）
+      put(f, 0, 24, '...kk');
+      put(f, 1, 23, '..kFFk');
+      put(f, 2, 22, '..kFFk');
+      put(f, 3, 21, '..kFFk');
+      put(f, 4, 21, '.kFFk');
+      put(f, 5, 21, 'kFk');
+    }),
 
     // ---------------- 敵（正面） ----------------
     goblin: combine([
@@ -366,6 +470,10 @@
     mia:      { t: 'mia',   c: { k: '#000', P: '#f890b8', p: '#c05880', Y: '#fff070', S: '#f8d0b0', W: '#f8f8ff', w: '#b8c0e0' } },
     aisha:    { t: 'aisha', c: { k: '#000', Y: '#f8d850', y: '#c09820', R: '#e04050', r: '#a02030', S: '#f8c8a0', M: '#c8d0e8', B: '#7a4a28', W: '#e8f0ff' } },
     jill:     { t: 'jill',  c: { k: '#000', F: '#f04848', G: '#48a850', g: '#2a7038', H: '#c07040', h: '#7a4020', S: '#f0c090', A: '#689840', Q: '#a06830', W: '#f0f0f0', B: '#6a4020', L: '#504030', w: '#c09060' } },
+    face_rain:  { t: 'faceRain',  w: 32, h: 32, c: { k: '#000', H: '#a8582a', h: '#6a3418', R: '#e83838', r: '#a01818', S: '#f8c898', s: '#f09080', W: '#ffffff', E: '#3050a0', B: '#ffffff', C: '#3870e0', c: '#2048a0' } },
+    face_mia:   { t: 'faceMia',   w: 32, h: 32, c: { k: '#000', H: '#f890b8', h: '#c05880', Y: '#fff070', S: '#f8d8c0', s: '#f8a0a8', W: '#ffffff', E: '#a03880', B: '#ffffff', C: '#f8f8ff', c: '#b8c0e0' } },
+    face_aisha: { t: 'faceAisha', w: 32, h: 32, c: { k: '#000', H: '#f8d850', h: '#c09820', R: '#e04050', S: '#f8d0a8', s: '#f8a090', W: '#ffffff', E: '#2878c8', B: '#ffffff', C: '#e04050', c: '#a02030', M: '#c8d0e8' } },
+    face_jill:  { t: 'faceJill',  w: 32, h: 32, c: { k: '#000', H: '#c07040', h: '#7a4020', G: '#48a850', g: '#2a7038', F: '#f04848', S: '#f0c090', s: '#f09878', W: '#ffffff', E: '#2a7a3a', B: '#ffffff', C: '#689840', c: '#3a6a28' } },
     slime:    { t: 'slime', c: { k: '#000', G: '#48d068', g: '#208840', W: '#e0ffe0' } },
     goblin:   { t: 'goblin', c: { k: '#000', G: '#78c048', E: '#ff3030', t: '#f8f0d0', B: '#9a6a38', b: '#5a3a18', S: '#78c048', W: '#a07040', w: '#806030' } },
     bat:      { t: 'bat',   c: { k: '#000', P: '#7850c0', p: '#4a2c88', E: '#ff4040', W: '#ffffff' } },
@@ -423,6 +531,7 @@
   }
 
   MB.Sprites = {
+    has(id) { return !!DEFS[id]; },
     get(id, mode = 'normal') {
       const key = id + ':' + mode;
       if (!cache[key]) cache[key] = build(id, mode);
