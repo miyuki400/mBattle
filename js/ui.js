@@ -1,7 +1,8 @@
 // =============================================================
 // mBattle - バトル画面のUI
-//  ・上部の一行メッセージ枠（呪文名・アイテム名）
-//  ・下部のステータス枠とコマンド枠
+//  ・上部の一行メッセージ枠（攻撃・呪文・アイテム。味方は青、敵は赤）
+//  ・ステータス枠（HPゲージ）とコマンド枠
+//  ・試合の合間と最終結果の表示
 // =============================================================
 (function () {
   const C = MB.CONST;
@@ -14,16 +15,18 @@
       this.msgEl = $('#msg-text');
       this.msgWin = $('#msg-window');
       this.statusEl = $('#status-list');
+      this.itemsEl = $('#item-summary');
       this.cmdEl = $('#command-body');
       this.turnEl = $('#turn-label');
       this.pauseEl = $('#pause-badge');
       this.resultEl = $('#result');
       this.speedBtn = $('#speed-btn');
-      this.menu = null;          // {kind:'spell'|'item'}
+      this.menu = null;          // {kind:'item'}
       this.cmdKey = '';
       this.statusKey = '';
       this.msgTimer = null;
       this.baseMsg = '';
+      this.baseTone = 'ally';
 
       this.cmdEl.onclick = (e) => {
         const btn = e.target.closest('button[data-act]');
@@ -45,7 +48,11 @@
         this.battle.speed = this.battle.speed === 1 ? 2 : 1;
         this.speedBtn.textContent = 'はやさ ×' + this.battle.speed;
       };
-      $('#result-btn').onclick = () => this.onExit();
+      $('#result-btn').onclick = () => {
+        const f = this.resultAction;
+        this.resultAction = null;
+        if (f) f();
+      };
     }
 
     attach(battle) {
@@ -65,7 +72,7 @@
     // tone: 'ally'（青） / 'enemy'（赤） / 'warn'（注意）
     showMessage(text, tone = 'ally') {
       this.baseMsg = text || '';
-      this.baseTone = tone;
+      if (text) this.baseTone = tone;
       if (!this.msgTimer) this.setMsg(this.baseMsg, this.baseTone);
     }
 
@@ -93,23 +100,27 @@
       this.pauseEl.hidden = !b.paused;
     }
 
+    // HPゲージ（行動力は数字で小さく）
     renderStatus(b) {
-      const allies = b.units.filter((u) => u.side === 'ally');
-      const key = allies.map((u) => `${u.hp}/${Math.floor(u.ap)}/${u.alive}/${u === b.current}`).join('|') + (b.targeting ? b.targeting.kind : '');
+      const allies = b.party;
+      const key = allies.map((u) => `${u.hp}/${Math.floor(u.ap)}/${u.alive}/${u === b.current}`).join('|') +
+        (b.targeting ? b.targeting.kind : '') + '|' + Object.values(b.items).join(',');
       if (key === this.statusKey) return;
       this.statusKey = key;
       const pickable = b.targeting && (b.targeting.kind === 'allyUnit' || b.targeting.kind === 'deadAlly');
       this.statusEl.innerHTML = allies.map((u) => {
-        const hpRate = u.hp / u.maxHp;
-        const hpCls = !u.alive ? 'dead' : hpRate <= 0.25 ? 'danger' : hpRate <= 0.5 ? 'warn' : '';
-        const apRate = Math.max(0, Math.min(1, u.ap / u.maxAp));
-        return `<div class="srow ${u === b.current ? 'active' : ''} ${pickable ? 'pickable' : ''}" data-uid="${u.uid}">
+        const rate = Math.max(0, u.hp / u.maxHp);
+        const cls = !u.alive ? 'dead' : rate < C.LOW_HP ? 'danger' : rate < 0.5 ? 'warn' : '';
+        return `<div class="srow ${u === b.current ? 'active' : ''} ${pickable ? 'pickable' : ''} ${cls}" data-uid="${u.uid}">
           <span class="cur">${u === b.current ? '▶' : ''}</span>
-          <span class="sname ${hpCls}">${esc(u.name)}</span>
-          <span class="shp ${hpCls}">${u.hp}<small>/${u.maxHp}</small></span>
-          <span class="sap"><span class="bar"><i style="width:${apRate * 100}%"></i></span><b>${Math.floor(u.ap)}</b></span>
+          <span class="sname">${esc(u.name)}</span>
+          <span class="shp">${u.hp}<small>/${u.maxHp}</small></span>
+          <span class="sbar"><i style="width:${rate * 100}%"></i></span>
+          <span class="sap">行動力 <b>${Math.floor(u.ap)}</b></span>
         </div>`;
       }).join('');
+      const items = Object.keys(MB.ITEMS).map((id) => `${MB.ITEMS[id].name}<b>${b.items[id] || 0}</b>`);
+      this.itemsEl.innerHTML = '<span class="lbl">どうぐ</span>' + items.map((s) => `<span>${s}</span>`).join('');
     }
 
     renderCommands(b) {
@@ -123,12 +134,13 @@
       else state = 'auto';
       const apKey = cur ? Math.floor(cur.ap) : '';
       const itemKey = Object.values(b.items).join(',');
-      const key = [state, cur ? cur.uid : '-', apKey, itemKey].join('#');
+      const key = [state, cur ? cur.uid : '-', apKey, itemKey, b.stage, b.round].join('#');
       if (key === this.cmdKey) return;
       this.cmdKey = key;
 
-      this.turnEl.textContent = cur ? `${cur.name} の行動` : (b.over ? 'バトルエンド' : '');
-      this.turnEl.className = cur && cur.side === 'enemy' ? 'enemy' : '';
+      const st = MB.STAGES[b.stage];
+      this.turnEl.innerHTML = `<span class="stage">${esc(st.title)}${b.round ? `・${b.round}ターン目` : ''}</span>` +
+        (cur ? `<span class="${cur.side === 'enemy' ? 'enemy' : ''}">${esc(cur.name)} の行動</span>` : '');
 
       const btn = (act, label, opts = {}) =>
         `<button data-act="${act}" ${opts.arg != null ? `data-arg="${opts.arg}"` : ''} ${opts.disabled ? 'disabled' : ''}>${label}</button>`;
@@ -140,11 +152,11 @@
       } else if (state.startsWith('menu')) {
         html = this.renderMenu(b) + btn('back', 'もどる');
       } else if (state === 'hero') {
-        const canSpell = cur.spells.length > 0;
-        html = btn('spell', 'じゅもん', { disabled: !canSpell }) +
+        html = btn('roar', MB.ROAR.name, { disabled: b.player.u.ap < 1 }) +
           btn('item', 'どうぐ', { disabled: !b.canUseItem() }) +
           btn('wait', 'たいき') +
-          `<p class="hint">矢印キー / クリックで移動（半歩＝行動力1）。敵にぶつかると攻撃（行動力${C.ATTACK_AP}）</p>`;
+          `<p class="hint">矢印キー / クリックで移動（半歩＝行動力1）。ぶつかると攻撃（行動力${C.ATTACK_AP}）。木や岩も壊せる</p>` +
+          `<p class="hint">${MB.ROAR.name}：敵全体を2マス後ろへ吹き飛ばす。代わりに残りの行動力とHP${Math.round(MB.ROAR.hpCost * 100)}%を失う</p>`;
       } else if (state === 'busy') {
         html = '<p class="hint">…</p>';
       } else if (state === 'paused') {
@@ -158,21 +170,13 @@
     }
 
     renderMenu(b) {
-      const cur = b.current;
-      if (this.menu.kind === 'spell') {
-        return '<div class="menu">' + cur.spells.map((id) => {
-          const sp = MB.SPELLS[id];
-          const dis = cur.ap < sp.ap;
-          return `<button data-act="cast" data-arg="${id}" ${dis ? 'disabled' : ''}><span>${esc(sp.name)}</span><small>行動力 ${sp.ap}</small></button>`;
-        }).join('') + '</div>';
-      }
       const ids = Object.keys(MB.ITEMS).filter((id) => b.items[id] > 0);
       if (!ids.length) return '<p class="hint">アイテムがない</p>';
       return '<div class="menu">' + ids.map((id) => {
         const it = MB.ITEMS[id];
-        const dis = !b.canUseItem() || (it.target === 'dead' && !b.units.some((u) => u.side === 'ally' && !u.alive));
-        return `<button data-act="use" data-arg="${id}" ${dis ? 'disabled' : ''}><span>${esc(it.name)}</span><small>×${b.items[id]}</small></button>`;
-      }).join('') + `</div><p class="hint">使用すると行動力 ${C.ITEM_AP} を消費</p>`;
+        const dis = !b.canUseItem() || (it.target === 'dead' && !b.party.some((u) => !u.alive));
+        return `<button data-act="use" data-arg="${id}" ${dis ? 'disabled' : ''}><span>${esc(it.name)}<small class="desc">${esc(it.desc)}</small></span><small>×${b.items[id]}</small></button>`;
+      }).join('') + `</div><p class="hint">使うと行動中のキャラの行動力を ${C.ITEM_AP} 消費。3試合の間、補充はありません</p>`;
     }
 
     // ---------- コマンド ----------
@@ -180,36 +184,18 @@
       const b = this.battle;
       if (!b) return;
       switch (act) {
-        case 'spell': this.menu = { kind: 'spell' }; break;
+        case 'roar':
+          if (b.player) { const u = b.player.u; b.player.pending = () => b.roar(u); }
+          break;
         case 'item': this.menu = { kind: 'item' }; break;
         case 'back': this.menu = null; break;
         case 'wait': b.endPlayerTurn(); break;
         case 'pause': b.togglePause(); break;
         case 'resume': b.togglePause(); break;
         case 'cancel': b.cancelTargeting(); break;
-        case 'cast': this.startSpell(arg); break;
         case 'use': this.startItem(arg); break;
       }
       this.cmdKey = '';
-    }
-
-    startSpell(id) {
-      const b = this.battle;
-      const u = b.current;
-      const sp = MB.SPELLS[id];
-      if (!b.player || !sp || u.ap < sp.ap) return;
-      this.menu = null;
-      const fire = (target) => { b.player.pending = () => b.cast(u, id, target); };
-      if (sp.type === 'area' && sp.range === 0) { fire(null); return; }
-      const t = { from: u, sp, onPick: fire, onCancel: () => { this.menu = { kind: 'spell' }; } };
-      if (sp.type === 'single') {
-        Object.assign(t, { kind: sp.target === 'ally' ? 'allyUnit' : 'enemyUnit', range: sp.range, hint: `${sp.name}：対象をクリック（右クリック/Escで戻る）` });
-      } else if (sp.type === 'area') {
-        Object.assign(t, { kind: 'point', range: sp.range, radius: sp.radius, side: b.spellSide(u, sp), hint: `${sp.name}：範囲の中心をクリック` });
-      } else if (sp.type === 'line') {
-        Object.assign(t, { kind: 'direction', length: sp.length, width: sp.width, hint: `${sp.name}：撃つ方向をクリック` });
-      }
-      b.beginTargeting(Object.assign(t, { prompt: sp.name }));
     }
 
     startItem(id) {
@@ -218,6 +204,7 @@
       const u = b.current;
       if (!it || !b.canUseItem()) return;
       this.menu = null;
+      if (it.target === 'wall') { b.useItem(id, null); return; }
       const t = {
         from: u,
         onPick: (target) => { b.useItem(id, target); },
@@ -230,11 +217,43 @@
       b.beginTargeting(t);
     }
 
-    showResult(winner) {
+    // ---------- 結果 ----------
+    openResult(title, cls, sub, button, action) {
       this.resultEl.hidden = false;
-      $('#result-title').textContent = winner === 'ally' ? 'しょうり！' : 'ぜんめつ……';
-      $('#result-title').className = winner === 'ally' ? 'win-t' : 'lose-t';
-      this.showMessage(winner === 'ally' ? '敵をすべて倒した' : '味方はすべて倒れた', winner === 'ally' ? 'ally' : 'enemy');
+      $('#result-title').textContent = title;
+      $('#result-title').className = cls;
+      $('#result-sub').innerHTML = sub;
+      $('#result-btn').textContent = button;
+      this.resultAction = action;
+    }
+
+    partyLine(b) {
+      return b.party.map((u) => `${esc(u.name)} ${u.alive ? `${u.hp}/${u.maxHp}` : '<span class="lose-t">たおれた</span>'}`).join('　');
+    }
+
+    // 試合の合間：次へ進むボタンを押すまで待つ
+    showStageClear(b) {
+      return new Promise((resolve) => {
+        const st = MB.STAGES[b.stage];
+        this.showMessage(`${st.title} しょうり！`, 'ally');
+        this.openResult(`${st.title} しょうり！`, 'win-t',
+          `HPとアイテムはそのまま次の試合へ持ち越し<br><small>${this.partyLine(b)}</small>`,
+          'つぎの試合へ', () => {
+            this.resultEl.hidden = true;
+            this.showMessage('');
+            resolve();
+          });
+      });
+    }
+
+    showResult(kind, b) {
+      if (kind === 'champion') {
+        this.showMessage('闘技場を勝ち抜いた！', 'ally');
+        this.openResult('闘技場制覇！', 'win-t', `― バトルエンド ―<br><small>${this.partyLine(b)}</small>`, '編成画面にもどる', this.onExit);
+      } else {
+        this.showMessage('味方はすべて倒れた', 'enemy');
+        this.openResult('ぜんめつ……', 'lose-t', `${esc(MB.STAGES[b.stage].title)}で敗退<br>― バトルエンド ―`, '編成画面にもどる', this.onExit);
+      }
     }
   }
 

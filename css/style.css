@@ -263,9 +263,10 @@ button.sub { font-size: 13px; }
 .srow {
   display: grid;
   grid-template-columns: 16px 1fr auto;
-  grid-template-areas: "cur name hp" ". ap ap";
+  grid-template-areas: "cur name hp" ". bar bar" ". ap ap";
   align-items: center;
   column-gap: 6px;
+  row-gap: 2px;
   padding: 4px 6px;
   border-radius: 3px;
   font-size: 18px;
@@ -278,14 +279,33 @@ button.sub { font-size: 13px; }
 .sname { grid-area: name; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .shp { grid-area: hp; text-align: right; white-space: nowrap; }
 .shp small { color: var(--muted); font-size: 13px; }
+.srow.warn .shp { color: var(--warn); }
+.srow.danger .shp, .srow.danger .sname { color: var(--danger); }
+.srow.dead { color: #888; }
+.srow.dead .sname { text-decoration: line-through; }
+/* HPゲージ */
+.sbar { grid-area: bar; height: 9px; background: #000; border: 1px solid #8090d0; }
+.sbar i { display: block; height: 100%; background: linear-gradient(180deg, #78f090, #30b050); transition: width 0.35s; }
+.srow.warn .sbar i { background: linear-gradient(180deg, #ffe070, #d0a020); }
+.srow.danger .sbar i { background: linear-gradient(180deg, #ff7070, #c02828); animation: blink 0.8s steps(2) infinite; }
+.sap { grid-area: ap; font-size: 12px; color: var(--muted); text-align: right; }
+.sap b { font-weight: normal; font-size: 14px; color: var(--ap); }
 .warn { color: var(--warn); }
 .danger { color: var(--danger); }
-.dead { color: #888; text-decoration: line-through; }
-.sap { grid-area: ap; display: flex; align-items: center; gap: 6px; }
-.sap::before { content: "行動力"; font-size: 11px; color: var(--muted); }
-.sap .bar { flex: 1; height: 7px; background: #000; border: 1px solid #6070b0; }
-.sap .bar i { display: block; height: 100%; background: var(--ap); }
-.sap b { font-weight: normal; font-size: 14px; min-width: 2em; text-align: right; color: var(--ap); }
+.lose-t { color: var(--danger); }
+
+#item-summary {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid rgba(255, 255, 255, 0.2);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  font-size: 12px;
+  color: #d8e0ff;
+}
+#item-summary .lbl { color: var(--accent); }
+#item-summary b { font-weight: normal; color: var(--ap); margin-left: 3px; }
 
 @media (max-width: 760px) {
   /* スマホは2列で詰める */
@@ -296,8 +316,9 @@ button.sub { font-size: 13px; }
 
 #command-window { display: flex; flex-direction: column; gap: 8px; }
 .cmd-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-#turn-label { font-size: 15px; color: var(--accent); min-height: 1.2em; }
-#turn-label.enemy { color: var(--enemy); }
+#turn-label { font-size: 15px; color: var(--accent); min-height: 1.2em; display: flex; flex-wrap: wrap; gap: 4px 12px; }
+#turn-label .stage { color: #d8e0ff; }
+#turn-label .enemy { color: var(--enemy); }
 button.mini { font-size: 12px; padding: 2px 8px; }
 #command-body { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-start; }
 #command-body > button { min-width: 96px; font-size: 17px; }
@@ -305,3 +326,11 @@ button.mini { font-size: 12px; padding: 2px 8px; }
 .menu { width: 100%; display: flex; flex-direction: column; gap: 6px; }
 .menu button { display: flex; justify-content: space-between; gap: 8px; text-align: left; font-size: 16px; }
 .menu small { color: var(--ap); }
+.menu small.desc { display: block; color: var(--muted); font-size: 11px; }
+.result-box .end small { color: #d8e0ff; }
+h2.sec small { font-size: 12px; color: var(--muted); font-weight: normal; }
+.fixed-name { font-size: 17px; padding-left: 2px; }
+.counts { display: flex; flex-wrap: wrap; gap: 6px 12px; margin-top: 8px; }
+.counts .stepper span { font-size: 12px; color: var(--muted); margin-right: 2px; }
+.spr.big { width: 64px; height: 80px; }
+.card.boss { border-color: #ff9090; }

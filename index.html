@@ -15,24 +15,24 @@
     <section id="setup-screen">
       <header class="title-bar win">
         <h1>mBattle</h1>
-        <p>バトル編成 ― 味方と敵を決めて「バトル開始」</p>
+        <p>闘技場 ― 3試合を勝ち抜け。編成を決めて「闘技場へ」</p>
       </header>
 
       <h2 class="sec">みかた</h2>
       <div id="party-list" class="cards"></div>
 
-      <h2 class="sec">てき</h2>
+      <h2 class="sec">てき <small>（試合ごとの出現数）</small></h2>
       <div id="enemy-list" class="cards"></div>
 
       <div class="two-col">
         <div>
-          <h2 class="sec">どうぐ</h2>
+          <h2 class="sec">どうぐ <small>（3試合を通して補充なし）</small></h2>
           <div id="item-list" class="win items"></div>
         </div>
         <div>
           <h2 class="sec">オプション</h2>
           <div class="win opts">
-            <label><input type="checkbox" id="opt-obstacles"> 障害物（岩・草むら）を置く</label>
+            <label><input type="checkbox" id="opt-obstacles"> 障害物（木）を置く</label>
             <label>戦闘スピード
               <select id="opt-speed">
                 <option value="1">ふつう</option>
@@ -46,17 +46,17 @@
       <div class="start-row">
         <button id="reset-btn" class="sub">初期値に戻す</button>
         <span id="start-note"></span>
-        <button id="start-btn" class="go">バトル開始</button>
+        <button id="start-btn" class="go">闘技場へ</button>
       </div>
 
       <details class="win howto">
         <summary>あそびかた</summary>
         <ul>
+          <li>闘技場で3試合を勝ち抜きます。最終試合にはボスが出現。HPとアイテムは次の試合へ持ち越し（補充なし）。</li>
           <li>素早さの高い順に1人ずつ行動します。行動するたびに<b>行動力</b>を消費し、なくなるとその場で待機して次のキャラへ。</li>
-          <li><b>主人公</b>だけを操作します。矢印キー（WASD）か、フィールドをクリック／タップで移動。移動は半歩単位で、半歩＝行動力1（1マス＝2）。敵にぶつかると攻撃（行動力 4）。</li>
-          <li>「じゅもん」は対象・範囲・方向をクリックして発動。直線の呪文は一列に並んだ敵をまとめて貫きます。</li>
-          <li>仲間と敵は自動で動きます。<b>スペースキー</b>か「ポーズ」で止めて、行動中の仲間の行動力でアイテムを使えます。</li>
-          <li>どちらかが全滅したらバトルエンド。</li>
+          <li><b>レイン</b>だけを操作します。矢印キー（WASD）か、フィールドをクリック／タップで移動。移動は半歩単位で、半歩＝行動力1（1マス＝2）。ぶつかると攻撃（行動力 4）。木や岩も壊せます。</li>
+          <li><b>咆哮</b>：敵全体を2マス後ろへ吹き飛ばす。代わりに残りの行動力とHP30%を失う。</li>
+          <li>ミア・アイシャ・ジルは自動で動きます。<b>スペースキー</b>か「ポーズ」で止めて、行動中の仲間の行動力でアイテムを使えます。</li>
         </ul>
       </details>
     </section>
@@ -71,7 +71,7 @@
           <div id="result" hidden>
             <div class="win result-box">
               <p id="result-title"></p>
-              <p class="end">― バトルエンド ―</p>
+              <p id="result-sub" class="end"></p>
               <button id="result-btn">編成画面にもどる</button>
             </div>
           </div>
@@ -79,6 +79,7 @@
         <aside id="side">
           <div id="status-window" class="win">
             <div id="status-list"></div>
+            <div id="item-summary"></div>
           </div>
           <div id="command-window" class="win">
             <div class="cmd-head">
