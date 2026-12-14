@@ -3,6 +3,8 @@
 ブラウザで遊べる、駒が盤上を動き回る「体当たり型」ターン制バトルシステムです。
 HTML + CSS + JavaScript だけで動きます（ビルド不要・ライブラリなし）。
 
+詳しい仕様は [docs/SPEC.md](docs/SPEC.md)、これまでの変更点は [docs/CHANGELOG.md](docs/CHANGELOG.md) にまとめています。
+
 ## あそびかた
 
 1. `index.html` をブラウザで開く（ダブルクリックでOK）
